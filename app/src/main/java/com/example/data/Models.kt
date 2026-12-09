@@ -308,6 +308,22 @@ data class StaffPayment(
     fun statusEnum(): PaymentStatus = PaymentStatus.fromRaw(status)
 }
 
+@Keep
+@IgnoreExtraProperties
+data class StudioProfile(
+    @DocumentId val id: String = "main",
+    val studioName: String = "Moments Clicker",
+    val phoneNumbers: List<String> = emptyList(),
+    val email: String = "",
+    val address: String = "",
+    val qrCodeBase64: String = "",
+    val updatedBy: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun displayStudioName(): String = studioName.trim().ifBlank { "Moments Clicker" }
+    fun cleanPhones(): List<String> = phoneNumbers.map { it.trim() }.filter { it.isNotEmpty() }
+}
+
 data class CrewAssignmentDraft(
     val staff: StudioUser,
     val dutyRoles: List<String>,

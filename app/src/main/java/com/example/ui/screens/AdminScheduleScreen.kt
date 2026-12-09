@@ -70,12 +70,14 @@ import com.example.ui.theme.StudioTheme
 
 @Composable
 fun AdminScheduleTab(
+    studioName: String,
     bookingsState: UiState<List<Booking>>,
     eventsState: UiState<List<ShootEvent>>,
     assignments: List<StaffAssignment>,
     clients: List<Client>,
     pendingStaffCount: Int,
     unreadNotifications: Int,
+    onOpenStudioDetails: () -> Unit,
     onOpenNotifications: () -> Unit,
     onNavigateToTeamApprovals: () -> Unit,
     onOpenNewBooking: () -> Unit,
@@ -117,7 +119,11 @@ fun AdminScheduleTab(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                StudioWordmark(compact = true)
+                StudioWordmark(
+                    compact = true,
+                    studioName = studioName,
+                    onClick = onOpenStudioDetails
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = { showCalendar = !showCalendar },

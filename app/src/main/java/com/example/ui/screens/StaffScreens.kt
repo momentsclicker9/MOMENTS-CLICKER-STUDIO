@@ -105,7 +105,9 @@ import com.example.data.QrImageHelper
 import com.example.data.StaffAssignment
 import com.example.data.StaffPayment
 import com.example.data.StudioMessage
+import com.example.data.StudioNotificationHelper
 import com.example.data.StudioPresets
+import com.example.data.StudioSystemNotificationBridge
 import com.example.data.StudioUser
 import com.example.data.UiState
 import com.example.data.UserRole
@@ -152,6 +154,7 @@ fun StaffHomeShell(
     val notificationsState by viewModel.notificationsState.collectAsStateWithLifecycle()
     val messagesState by viewModel.messagesState.collectAsStateWithLifecycle()
     val paymentsState by viewModel.paymentsState.collectAsStateWithLifecycle()
+    val studioProfile by viewModel.studioProfileState.collectAsStateWithLifecycle()
     val confirmingIds by viewModel.confirmingIds.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val feedback by viewModel.feedbackMessage.collectAsStateWithLifecycle()
@@ -168,7 +171,14 @@ fun StaffHomeShell(
 
     var currentTab by remember { mutableStateOf(StaffTab.MY_DATES) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
+    var showStudioDetailsSheet by remember { mutableStateOf(false) }
     var showUpiSetupSheet by remember { mutableStateOf(false) }
+
+    val appContext = LocalContext.current
+    StudioSystemNotificationBridge(
+        userUid = staffUser.uid,
+        notificationsState = notificationsState
+    )
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(feedback) {
@@ -270,9 +280,11 @@ fun StaffHomeShell(
                 ) {
                     when (currentTab) {
                         StaffTab.MY_DATES -> StaffMyDatesTab(
+                            studioName = studioProfile.displayStudioName(),
                             assignmentsState = assignmentsState,
                             confirmingIds = confirmingIds,
                             unreadNotifications = unreadCount,
+                            onOpenStudioDetails = { showStudioDetailsSheet = true },
                             onOpenNotifications = { showNotificationsSheet = true },
                             onConfirmShift = { viewModel.confirmShift(it) }
                         )
@@ -316,11 +328,31 @@ fun StaffHomeShell(
     if (showNotificationsSheet) {
         NotificationsSheet(
             notifications = notifications,
-            onMarkAllRead = { viewModel.markAllNotificationsRead(notifications) },
-            onClearAll = { viewModel.clearAllNotifications(notifications) },
-            onMarkSingleRead = { viewModel.markNotificationRead(it) },
-            onDeleteSingle = { viewModel.deleteNotification(it) },
+            onMarkAllRead = {
+                viewModel.markAllNotificationsRead(notifications)
+                StudioNotificationHelper.cancelAllSystemNotifications(appContext)
+            },
+            onClearAll = {
+                viewModel.clearAllNotifications(notifications)
+                StudioNotificationHelper.cancelAllSystemNotifications(appContext)
+            },
+            onMarkSingleRead = {
+                viewModel.markNotificationRead(it)
+                StudioNotificationHelper.cancelSystemNotification(appContext, it)
+            },
+            onDeleteSingle = {
+                viewModel.deleteNotification(it)
+                StudioNotificationHelper.cancelSystemNotification(appContext, it)
+            },
             onDismiss = { showNotificationsSheet = false }
+        )
+    }
+
+    if (showStudioDetailsSheet) {
+        StudioDetailsSheet(
+            profile = studioProfile,
+            canEdit = false,
+            onDismiss = { showStudioDetailsSheet = false }
         )
     }
 
@@ -362,9 +394,11 @@ private fun StaffTabIcon(tab: StaffTab, selected: Boolean, badgeCount: Int) {
 
 @Composable
 private fun StaffMyDatesTab(
+    studioName: String,
     assignmentsState: UiState<List<StaffAssignment>>,
     confirmingIds: Set<String>,
     unreadNotifications: Int,
+    onOpenStudioDetails: () -> Unit,
     onOpenNotifications: () -> Unit,
     onConfirmShift: (StaffAssignment) -> Unit
 ) {
@@ -402,7 +436,11 @@ private fun StaffMyDatesTab(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            StudioWordmark(compact = true)
+            StudioWordmark(
+                compact = true,
+                studioName = studioName,
+                onClick = onOpenStudioDetails
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = { calendarMode = !calendarMode },

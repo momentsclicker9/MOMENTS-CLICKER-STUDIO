@@ -1,5 +1,11 @@
 package com.example.ui.components
 
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -29,7 +35,10 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -54,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.BookingStatus
 import com.example.data.StudioNotification
+import com.example.data.StudioNotificationHelper
 import com.example.ui.theme.StudioTheme
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -73,18 +84,31 @@ import java.util.TimeZone
 @Composable
 fun StudioWordmark(
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    studioName: String = "Moments Clicker",
+    onClick: (() -> Unit)? = null
 ) {
+    val cleanTitle = studioName.trim().ifBlank { "Moments Clicker" }
+    val rowModifier = if (onClick != null) {
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(end = 6.dp, top = 4.dp, bottom = 4.dp)
+            .testTag("studio_logo_header_button")
+    } else {
+        modifier
+    }
+
     Row(
-        modifier = modifier,
+        modifier = rowModifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
     ) {
         Image(
             painter = painterResource(id = R.drawable.ic_moments_logo),
-            contentDescription = "Moments Clicker logo",
+            contentDescription = "$cleanTitle logo",
             modifier = Modifier
-                .size(if (compact) 32.dp else 46.dp)
+                .size(if (compact) 34.dp else 46.dp)
                 .clip(RoundedCornerShape(if (compact) 10.dp else 14.dp))
                 .border(
                     width = 1.dp,
@@ -96,7 +120,7 @@ fun StudioWordmark(
         )
         Column {
             Text(
-                text = "Moments Clicker",
+                text = if (compact) cleanTitle else cleanTitle.uppercase(),
                 style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
@@ -104,7 +128,13 @@ fun StudioWordmark(
             )
             if (!compact) {
                 Text(
-                    text = "STUDIO OS • LIVE SYNC",
+                    text = "Your Dream - Our Passion",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                    color = StudioTheme.colors.accentGlow
+                )
+            } else if (onClick != null) {
+                Text(
+                    text = "Tap for Studio Info",
                     style = MaterialTheme.typography.labelSmall,
                     color = StudioTheme.colors.accentGlow
                 )
@@ -611,6 +641,18 @@ fun NotificationsSheet(
     onDeleteSingle: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    var hasBarPermission by remember {
+        mutableStateOf(StudioNotificationHelper.hasNotificationPermission(context))
+    }
+    var triedRuntimePrompt by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasBarPermission = granted || StudioNotificationHelper.hasNotificationPermission(context)
+        triedRuntimePrompt = true
+    }
+
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -635,6 +677,65 @@ fun NotificationsSheet(
                 )
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Filled.Close, contentDescription = "Close alerts")
+                }
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasBarPermission) {
+                HairlineCard(
+                    backgroundColor = StudioTheme.colors.accentSoft,
+                    borderColor = StudioTheme.colors.accentGlow.copy(alpha = 0.55f),
+                    modifier = Modifier.padding(bottom = 10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.NotificationsActive,
+                            contentDescription = null,
+                            tint = StudioTheme.colors.accentGlow,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Phone notification bar is off",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = "Allow alerts so staff changes & messages pop up on your phone status bar.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = StudioTheme.colors.secondaryText
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                if (!triedRuntimePrompt) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    runCatching {
+                                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        context.startActivity(intent)
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = StudioTheme.colors.accentRed,
+                                contentColor = Color.White
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("enable_phone_alerts_button")
+                        ) {
+                            Text(
+                                text = if (!triedRuntimePrompt) "Allow" else "Settings",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
                 }
             }
 

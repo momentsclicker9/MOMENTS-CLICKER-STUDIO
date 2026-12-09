@@ -40,6 +40,20 @@ object ExternalIntents {
         launchSafely(context, intent, "No SMS app available")
     }
 
+    fun sendEmail(context: Context, email: String, subject: String = "") {
+        val cleaned = email.trim()
+        if (cleaned.isBlank()) return
+        val uri = buildString {
+            append("mailto:")
+            append(Uri.encode(cleaned))
+            if (subject.isNotBlank()) {
+                append("?subject=").append(Uri.encode(subject))
+            }
+        }
+        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse(uri))
+        launchSafely(context, intent, "No email app available")
+    }
+
     fun openGoogleMaps(context: Context, mapsUrl: String, venueName: String) {
         val targetUri = if (mapsUrl.trim().startsWith("http://") || mapsUrl.trim().startsWith("https://")) {
             Uri.parse(mapsUrl.trim())

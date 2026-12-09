@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -85,6 +86,7 @@ fun AdminClientsTab(
     events: List<ShootEvent>,
     assignments: List<StaffAssignment>,
     onAddClientClick: () -> Unit,
+    onImportSheetClick: () -> Unit,
     onEditClientClick: (Client) -> Unit,
     onDeleteClient: (Client) -> Unit,
     onNewBookingForClient: (Client) -> Unit,
@@ -122,7 +124,32 @@ fun AdminClientsTab(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Clients", style = MaterialTheme.typography.headlineLarge)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Clients", style = MaterialTheme.typography.headlineLarge)
+                    OutlinedButton(
+                        onClick = onImportSheetClick,
+                        border = BorderStroke(1.dp, StudioTheme.colors.accentGlow.copy(alpha = 0.55f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = StudioTheme.colors.accentSoft,
+                            contentColor = StudioTheme.colors.accentGlow
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.testTag("import_google_sheet_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.TableChart,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Import Sheet", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
 
                 // YouTube pill-shaped search bar (#F2F2F2 / #272727)
                 TextField(

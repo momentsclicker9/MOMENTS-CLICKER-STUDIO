@@ -580,17 +580,43 @@ class StudioRepository(
         }
     }
 
-    suspend fun updateStaffStatus(targetUid: String, newStatus: UserStatus): Result<Unit> {
+    suspend fun updateStaffStatus(
+        targetUid: String,
+        newStatus: UserStatus,
+        adminName: String = "Studio Admin"
+    ): Result<Unit> {
         val path = "users/$targetUid"
         return try {
-            requireUserId()
+            val adminUid = requireUserId()
             require(targetUid.isNotBlank()) { "Target user ID required." }
-            db.collection("users").document(targetUid).update(
+            val batch = db.batch()
+            batch.update(
+                db.collection("users").document(targetUid),
                 mapOf(
                     "status" to newStatus.name,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            )
+            if (newStatus == UserStatus.APPROVED) {
+                val notifRef = db.collection("notifications").document()
+                batch.set(
+                    notifRef,
+                    mapOf(
+                        "recipientUid" to targetUid,
+                        "recipientRole" to UserRole.STAFF.name,
+                        "actorUid" to adminUid,
+                        "actorName" to adminName.ifBlank { "Studio Admin" }.take(100),
+                        "type" to NotificationType.ACCOUNT_APPROVED.name,
+                        "title" to "Account Reactivated",
+                        "message" to "Your Moments Clicker crew account is active again.",
+                        "relatedEventId" to "",
+                        "relatedBookingId" to "",
+                        "readStatus" to "UNREAD",
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -619,7 +645,11 @@ class StudioRepository(
         }
     }
 
-    suspend fun updateStaffSpecialties(targetUid: String, specialties: List<String>): Result<Unit> {
+    suspend fun updateStaffSpecialties(
+        targetUid: String,
+        specialties: List<String>,
+        adminName: String = "Studio Admin"
+    ): Result<Unit> {
         val cleanRoles = specialties
             .map { it.trim() }
             .filter { it.length in 2..60 }
@@ -631,14 +661,36 @@ class StudioRepository(
         }
         val path = "users/$targetUid"
         return try {
-            requireUserId()
-            db.collection("users").document(targetUid).update(
+            val adminUid = requireUserId()
+            val batch = db.batch()
+            batch.update(
+                db.collection("users").document(targetUid),
                 mapOf(
                     "specialty" to roleSummary,
                     "specialties" to cleanRoles,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            )
+            if (targetUid != adminUid) {
+                val notifRef = db.collection("notifications").document()
+                batch.set(
+                    notifRef,
+                    mapOf(
+                        "recipientUid" to targetUid,
+                        "recipientRole" to UserRole.STAFF.name,
+                        "actorUid" to adminUid,
+                        "actorName" to adminName.ifBlank { "Studio Admin" }.take(100),
+                        "type" to NotificationType.SHIFT_UPDATED.name,
+                        "title" to "Your Studio Roles Updated",
+                        "message" to "${adminName.ifBlank { "Studio Admin" }} updated your roles to: $roleSummary.",
+                        "relatedEventId" to "",
+                        "relatedBookingId" to "",
+                        "readStatus" to "UNREAD",
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -740,6 +792,59 @@ class StudioRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, if (clientId.isNullOrBlank()) OperationType.CREATE else OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun importClientsBatch(
+        candidates: List<ClientImportCandidate>
+    ): Result<Int> {
+        val valid = candidates.mapNotNull { c ->
+            val name = c.fullName.trim().take(100)
+            val phone = c.whatsappPhone.trim().take(20)
+            val alt = c.altPhone.trim().take(20)
+            val city = c.city.trim().take(100)
+            val notes = c.notes.trim().take(1000)
+            if (name.length in 2..100 && phone.length in 7..20) {
+                ClientImportCandidate(name, phone, alt, city, notes)
+            } else {
+                null
+            }
+        }
+        if (valid.isEmpty()) {
+            return Result.failure(IllegalArgumentException("No valid client rows to import."))
+        }
+
+        val path = "clients"
+        return try {
+            val adminUid = requireUserId()
+            var imported = 0
+            valid.chunked(400).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { client ->
+                    val docRef = db.collection("clients").document()
+                    batch.set(
+                        docRef,
+                        mapOf(
+                            "fullName" to client.fullName,
+                            "whatsappPhone" to client.whatsappPhone,
+                            "altPhone" to client.altPhone,
+                            "city" to client.city,
+                            "notes" to client.notes,
+                            "createdBy" to adminUid,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                batch.commit().await()
+                imported += chunk.size
+            }
+            Result.success(imported)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
             Result.failure(e)
         }
     }
@@ -915,7 +1020,8 @@ class StudioRepository(
     suspend fun updateAssignmentRoles(
         assignment: StaffAssignment,
         newDutyRoles: List<String>,
-        newReportingTime: String
+        newReportingTime: String,
+        adminName: String = "Studio Admin"
     ): Result<Unit> {
         val cleanRoles = newDutyRoles.map { it.trim() }.filter { it.length in 2..60 }.distinct().take(10)
         val roleSummary = cleanRoles.joinToString(", ").take(200)
@@ -927,7 +1033,7 @@ class StudioRepository(
 
         val path = "assignments/${assignment.id}"
         return try {
-            requireUserId()
+            val adminUid = requireUserId()
             val eventAssignmentsSnap = db.collection("assignments")
                 .whereEqualTo("eventId", assignment.eventId)
                 .get()
@@ -963,6 +1069,27 @@ class StudioRepository(
                     )
                 )
             }
+
+            if (assignment.staffUid.isNotBlank()) {
+                val notifRef = db.collection("notifications").document()
+                batch.set(
+                    notifRef,
+                    mapOf(
+                        "recipientUid" to assignment.staffUid,
+                        "recipientRole" to UserRole.STAFF.name,
+                        "actorUid" to adminUid,
+                        "actorName" to adminName.ifBlank { "Studio Admin" }.take(100),
+                        "type" to NotificationType.SHIFT_UPDATED.name,
+                        "title" to "Shift Role Updated",
+                        "message" to "Updated for ${assignment.eventName} (${assignment.eventDate}): Role(s) set to $roleSummary, report at $cleanTime.",
+                        "relatedEventId" to assignment.eventId,
+                        "relatedBookingId" to assignment.bookingId,
+                        "readStatus" to "UNREAD",
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+
             batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1668,6 +1795,81 @@ class StudioRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- STUDIO DETAILS PROFILE ---
+
+    fun observeStudioProfile(): Flow<StudioProfile> = flow {
+        val uid = requireUserId()
+        val path = "studioProfile/main"
+        emitAll(
+            db.collection("studioProfile")
+                .document("main")
+                .snapshots()
+                .map { snapshot ->
+                    if (snapshot.exists()) {
+                        snapshot.toObject(
+                            StudioProfile::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        ) ?: StudioProfile()
+                    } else {
+                        StudioProfile()
+                    }
+                }
+                .catch { error ->
+                    logFlowErrorIfAuthenticated(error, OperationType.GET, path, uid)
+                    emit(StudioProfile())
+                }
+        )
+    }
+
+    suspend fun saveStudioProfile(
+        studioName: String,
+        phoneNumbers: List<String>,
+        email: String,
+        address: String,
+        qrCodeBase64: String
+    ): Result<Unit> {
+        val cleanName = studioName.trim()
+        val cleanPhones = phoneNumbers
+            .map { it.trim().take(24) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(6)
+        val cleanEmail = email.trim().take(254)
+        val cleanAddress = address.trim().take(400)
+        val cleanQr = qrCodeBase64.trim()
+
+        if (cleanName.length !in 2..120) {
+            return Result.failure(IllegalArgumentException("Studio name must be 2–120 characters."))
+        }
+        if (cleanQr.length > 350_000) {
+            return Result.failure(IllegalArgumentException("QR image is too large. Please pick a smaller image."))
+        }
+
+        val path = "studioProfile/main"
+        return try {
+            val adminUid = requireUserId()
+            db.collection("studioProfile")
+                .document("main")
+                .set(
+                    mapOf(
+                        "studioName" to cleanName,
+                        "phoneNumbers" to cleanPhones,
+                        "email" to cleanEmail,
+                        "address" to cleanAddress,
+                        "qrCodeBase64" to cleanQr,
+                        "updatedBy" to adminUid,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }

@@ -194,6 +194,17 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidStudioProfile(data) {
+      return data.studioName is string && data.studioName.size() >= 2 && data.studioName.size() <= 120 &&
+             data.phoneNumbers is list && data.phoneNumbers.size() <= 6 &&
+             (data.phoneNumbers.size() == 0 || data.phoneNumbers[0] is string) &&
+             data.email is string && data.email.size() <= 254 &&
+             data.address is string && data.address.size() <= 400 &&
+             data.qrCodeBase64 is string && data.qrCodeBase64.size() <= 350000 &&
+             data.updatedBy is string && isValidId(data.updatedBy) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     // --- COLLECTION RULES ---
 
     match /admins/{uid} {
@@ -457,6 +468,21 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'referenceId', 'note', 'amountInr', 'shootTitle', 'staffUpiId', 'updatedAt']) &&
                        isAdmin();
       allow delete: if isSignedIn() && isValidId(paymentId) && isAdmin();
+    }
+
+    match /studioProfile/{profileId} {
+      allow get: if isSignedIn() &&
+                    profileId == 'main' &&
+                    (isAdmin() || isApprovedUser());
+      allow list: if false;
+      allow create, update: if isSignedIn() &&
+                               isAdmin() &&
+                               profileId == 'main' &&
+                               isValidStudioProfile(incoming()) &&
+                               incoming().keys().hasAll(['studioName', 'phoneNumbers', 'email', 'address', 'qrCodeBase64', 'updatedBy', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['studioName', 'phoneNumbers', 'email', 'address', 'qrCodeBase64', 'updatedBy', 'updatedAt']) &&
+                               incoming().updatedBy == request.auth.uid;
+      allow delete: if false;
     }
   }
 }

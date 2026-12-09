@@ -7,6 +7,7 @@ import com.example.data.StaffAssignment
 import com.example.data.StaffPayment
 import com.example.data.StudioMessage
 import com.example.data.StudioNotification
+import com.example.data.StudioProfile
 import com.example.data.StudioRepository
 import com.example.data.StudioUser
 import com.example.data.UiState
@@ -40,6 +41,14 @@ class StaffViewModel(
 
     val paymentsState: StateFlow<UiState<List<StaffPayment>>> =
         repository.observeStaffPayments(staffUser.uid).asUiState("payments")
+
+    val studioProfileState: StateFlow<StudioProfile> =
+        repository.observeStudioProfile()
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = StudioProfile()
+            )
 
     private val _confirmingIds = MutableStateFlow<Set<String>>(emptySet())
     val confirmingIds: StateFlow<Set<String>> = _confirmingIds.asStateFlow()

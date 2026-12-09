@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.Booking
 import com.example.data.BookingStatus
 import com.example.data.Client
+import com.example.data.ClientImportCandidate
 import com.example.data.EventDraft
 import com.example.data.PaymentStatus
 import com.example.data.ShootEvent
@@ -13,6 +14,7 @@ import com.example.data.StaffAssignment
 import com.example.data.StaffPayment
 import com.example.data.StudioMessage
 import com.example.data.StudioNotification
+import com.example.data.StudioProfile
 import com.example.data.StudioRepository
 import com.example.data.StudioUser
 import com.example.data.UiState
@@ -69,6 +71,14 @@ class AdminViewModel(
     val paymentsState: StateFlow<UiState<List<StaffPayment>>> =
         repository.observeAllPayments().asUiState("payments")
 
+    val studioProfileState: StateFlow<StudioProfile> =
+        repository.observeStudioProfile()
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = StudioProfile()
+            )
+
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
@@ -115,6 +125,42 @@ class AdminViewModel(
         }
     }
 
+    fun importClients(
+        candidates: List<ClientImportCandidate>,
+        onSuccess: (Int) -> Unit
+    ) {
+        runAction {
+            repository.importClientsBatch(candidates)
+                .onSuccess { count ->
+                    _feedbackMessage.value = "Imported $count client${if (count == 1) "" else "s"} from spreadsheet"
+                    onSuccess(count)
+                }
+                .onFailure {
+                    _feedbackMessage.value = it.message ?: "Failed to import clients"
+                }
+        }
+    }
+
+    fun saveStudioProfile(
+        studioName: String,
+        phoneNumbers: List<String>,
+        email: String,
+        address: String,
+        qrCodeBase64: String,
+        onSuccess: () -> Unit
+    ) {
+        runAction {
+            repository.saveStudioProfile(studioName, phoneNumbers, email, address, qrCodeBase64)
+                .onSuccess {
+                    _feedbackMessage.value = "Studio details updated"
+                    onSuccess()
+                }
+                .onFailure {
+                    _feedbackMessage.value = it.message ?: "Unable to update studio details"
+                }
+        }
+    }
+
     // --- MULTI-DAY BOOKINGS & EVENTS ---
 
     fun createMultiDayBooking(
@@ -147,7 +193,7 @@ class AdminViewModel(
         onSuccess: () -> Unit = {}
     ) {
         runAction {
-            repository.updateAssignmentRoles(assignment, dutyRoles, reportingTime)
+            repository.updateAssignmentRoles(assignment, dutyRoles, reportingTime, adminUser.fullName)
                 .onSuccess {
                     _feedbackMessage.value = "${assignment.staffName} updated to ${dutyRoles.joinToString(" • ")}"
                     onSuccess()
@@ -306,7 +352,7 @@ class AdminViewModel(
             UserStatus.DISABLED
         }
         runAction {
-            repository.updateStaffStatus(staff.uid, next)
+            repository.updateStaffStatus(staff.uid, next, adminUser.fullName)
                 .onSuccess {
                     _feedbackMessage.value = if (next == UserStatus.DISABLED) {
                         "${staff.fullName} disabled"
@@ -320,8 +366,8 @@ class AdminViewModel(
 
     fun updateStaffSpecialties(staff: StudioUser, specialties: List<String>) {
         runAction {
-            repository.updateStaffSpecialties(staff.uid, specialties)
-                .onSuccess { _feedbackMessage.value = "Updated ${staff.fullName}'s roles" }
+            repository.updateStaffSpecialties(staff.uid, specialties, adminUser.fullName)
+                .onSuccess { _feedbackMessage.value = "Updated ${staff.fullName}'s roles & notified staff" }
                 .onFailure { _feedbackMessage.value = it.message ?: "Failed to update roles" }
         }
     }

@@ -185,6 +185,21 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["staffUid", "staffName", "staffUpiId", "amountInr", "shootTitle", "note", "referenceId", "status", "paidByUid", "paidByName", "createdAt", "updatedAt"]
+    },
+    "StudioProfile": {
+      "title": "StudioProfile",
+      "description": "Shared Moments Clicker studio card with studio name, phone numbers, email, address, and QR code.",
+      "type": "object",
+      "properties": {
+        "studioName": { "type": "string" },
+        "phoneNumbers": { "type": "array", "description": "List of studio contact phone numbers (<=6)." },
+        "email": { "type": "string" },
+        "address": { "type": "string" },
+        "qrCodeBase64": { "type": "string", "description": "Compressed Base64 JPEG of the studio QR code." },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studioName", "phoneNumbers", "email", "address", "qrCodeBase64", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -197,6 +212,7 @@
     "/assignments/{assignmentId}": { "schema": { "$ref": "#/entities/StaffAssignment" } },
     "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/StudioNotification" } },
     "/messages/{messageId}": { "schema": { "$ref": "#/entities/StudioMessage" } },
-    "/payments/{paymentId}": { "schema": { "$ref": "#/entities/StaffPayment" } }
+    "/payments/{paymentId}": { "schema": { "$ref": "#/entities/StaffPayment" } },
+    "/studioProfile/{profileId}": { "schema": { "$ref": "#/entities/StudioProfile" } }
   }
 }

@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,6 +52,8 @@ import com.example.data.Client
 import com.example.data.EventDraft
 import com.example.data.ShootEvent
 import com.example.data.StaffAssignment
+import com.example.data.StudioNotificationHelper
+import com.example.data.StudioSystemNotificationBridge
 import com.example.data.StudioUser
 import com.example.data.UiState
 import com.example.data.UserRole
@@ -87,6 +90,7 @@ fun AdminHomeShell(
     val notificationsState by viewModel.notificationsState.collectAsStateWithLifecycle()
     val messagesState by viewModel.messagesState.collectAsStateWithLifecycle()
     val paymentsState by viewModel.paymentsState.collectAsStateWithLifecycle()
+    val studioProfile by viewModel.studioProfileState.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val feedback by viewModel.feedbackMessage.collectAsStateWithLifecycle()
     val conflictPrompt by viewModel.conflictPrompt.collectAsStateWithLifecycle()
@@ -111,10 +115,12 @@ fun AdminHomeShell(
 
     var currentTab by remember { mutableStateOf(AdminTab.SCHEDULE) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
+    var showStudioDetailsSheet by remember { mutableStateOf(false) }
 
     // Modal state
     var showClientEditor by remember { mutableStateOf(false) }
     var editingClient by remember { mutableStateOf<Client?>(null) }
+    var showSheetsImportSheet by remember { mutableStateOf(false) }
 
     var showNewBookingSheet by remember { mutableStateOf(false) }
     var preselectedBookingClientId by remember { mutableStateOf<String?>(null) }
@@ -127,6 +133,12 @@ fun AdminHomeShell(
 
     var messagingStaffUid by remember { mutableStateOf<String?>(null) }
     var payingStaffUid by remember { mutableStateOf<String?>(null) }
+
+    val appContext = LocalContext.current
+    StudioSystemNotificationBridge(
+        userUid = adminUser.uid,
+        notificationsState = notificationsState
+    )
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(feedback) {
@@ -230,12 +242,14 @@ fun AdminHomeShell(
                 ) {
                     when (currentTab) {
                         AdminTab.SCHEDULE -> AdminScheduleTab(
+                            studioName = studioProfile.displayStudioName(),
                             bookingsState = bookingsState,
                             eventsState = eventsState,
                             assignments = assignments,
                             clients = clients,
                             pendingStaffCount = pendingStaffCount,
                             unreadNotifications = unreadNotifications,
+                            onOpenStudioDetails = { showStudioDetailsSheet = true },
                             onOpenNotifications = { showNotificationsSheet = true },
                             onNavigateToTeamApprovals = { currentTab = AdminTab.TEAM },
                             onOpenNewBooking = {
@@ -255,6 +269,7 @@ fun AdminHomeShell(
                                 editingClient = null
                                 showClientEditor = true
                             },
+                            onImportSheetClick = { showSheetsImportSheet = true },
                             onEditClientClick = {
                                 editingClient = it
                                 showClientEditor = true
@@ -298,11 +313,35 @@ fun AdminHomeShell(
     if (showNotificationsSheet) {
         NotificationsSheet(
             notifications = notifications,
-            onMarkAllRead = { viewModel.markAllNotificationsRead(notifications) },
-            onClearAll = { viewModel.clearAllNotifications(notifications) },
-            onMarkSingleRead = { viewModel.markNotificationRead(it) },
-            onDeleteSingle = { viewModel.deleteNotification(it) },
+            onMarkAllRead = {
+                viewModel.markAllNotificationsRead(notifications)
+                StudioNotificationHelper.cancelAllSystemNotifications(appContext)
+            },
+            onClearAll = {
+                viewModel.clearAllNotifications(notifications)
+                StudioNotificationHelper.cancelAllSystemNotifications(appContext)
+            },
+            onMarkSingleRead = {
+                viewModel.markNotificationRead(it)
+                StudioNotificationHelper.cancelSystemNotification(appContext, it)
+            },
+            onDeleteSingle = {
+                viewModel.deleteNotification(it)
+                StudioNotificationHelper.cancelSystemNotification(appContext, it)
+            },
             onDismiss = { showNotificationsSheet = false }
+        )
+    }
+
+    if (showStudioDetailsSheet) {
+        StudioDetailsSheet(
+            profile = studioProfile,
+            canEdit = true,
+            busy = busy,
+            onSave = { name, phones, email, address, qr, onDone ->
+                viewModel.saveStudioProfile(name, phones, email, address, qr, onDone)
+            },
+            onDismiss = { showStudioDetailsSheet = false }
         )
     }
 
@@ -320,6 +359,19 @@ fun AdminHomeShell(
                 showClientEditor = false
                 editingClient = null
             }
+        )
+    }
+
+    if (showSheetsImportSheet) {
+        GoogleSheetsImportSheet(
+            existingClients = clients,
+            busy = busy,
+            onImportClients = { candidates, onDone ->
+                viewModel.importClients(candidates) {
+                    onDone()
+                }
+            },
+            onDismiss = { showSheetsImportSheet = false }
         )
     }
 
