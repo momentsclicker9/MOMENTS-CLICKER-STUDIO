@@ -539,7 +539,7 @@ private fun ClientDetailSheet(
                                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                     ) {
                                                         Text(
-                                                            text = "${assignment.staffName} • ${assignment.dutyRole}",
+                                                            text = "${assignment.staffName} • ${assignment.dutyRolesDisplay()}",
                                                             style = MaterialTheme.typography.labelSmall,
                                                             color = MaterialTheme.colorScheme.onBackground
                                                         )

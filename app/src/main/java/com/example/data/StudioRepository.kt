@@ -117,47 +117,29 @@ class StudioRepository(
         )
     }
 
-    suspend fun isUsernameAvailable(rawUsername: String): Result<Boolean> {
-        val username = normalizeUsername(rawUsername)
-        if (!isValidUsernameFormat(username)) {
-            return Result.failure(IllegalArgumentException("Username must be 3–30 lowercase letters, digits, or underscores."))
-        }
-        val path = "usernames/$username"
-        return try {
-            requireUserId()
-            val snap = db.collection("usernames").document(username).get().await()
-            Result.success(!snap.exists())
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.GET, path)
-            Result.failure(e)
-        }
-    }
-
     suspend fun registerUserProfile(
         fullName: String,
-        rawUsername: String,
         phone: String,
-        specialty: String,
+        specialties: List<String>,
         asAdmin: Boolean
     ): Result<StudioUser> {
         val trimmedName = fullName.trim()
-        val username = normalizeUsername(rawUsername)
         val trimmedPhone = phone.trim()
-        val trimmedSpecialty = specialty.trim()
+        val cleanRoles = specialties
+            .map { it.trim() }
+            .filter { it.length in 2..60 }
+            .distinct()
+            .take(12)
+        val roleSummary = cleanRoles.joinToString(", ").take(200)
 
         if (trimmedName.length !in 2..100) {
             return Result.failure(IllegalArgumentException("Full name must be between 2 and 100 characters."))
         }
-        if (!isValidUsernameFormat(username)) {
-            return Result.failure(IllegalArgumentException("Username must be 3–30 lowercase letters, numbers, or underscores."))
-        }
         if (trimmedPhone.length !in 7..20) {
             return Result.failure(IllegalArgumentException("Mobile number must be between 7 and 20 characters."))
         }
-        if (trimmedSpecialty.length !in 2..60) {
-            return Result.failure(IllegalArgumentException("Please choose a valid studio role."))
+        if (cleanRoles.isEmpty() || roleSummary.length !in 2..200) {
+            return Result.failure(IllegalArgumentException("Please select at least one studio role."))
         }
 
         val user = auth.currentUser
@@ -167,36 +149,22 @@ class StudioRepository(
         val path = "users/$uid"
 
         return try {
-            val usernameDoc = db.collection("usernames").document(username).get().await()
-            if (usernameDoc.exists() && usernameDoc.getString("uid") != uid) {
-                return Result.failure(IllegalStateException("@$username is already taken. Choose another handle."))
-            }
-
             val role = if (asAdmin) UserRole.ADMIN.name else UserRole.STAFF.name
             val status = if (asAdmin) UserStatus.APPROVED.name else UserStatus.PENDING.name
 
             val batch = db.batch()
-            val usernameRef = db.collection("usernames").document(username)
-            if (!usernameDoc.exists()) {
-                batch.set(
-                    usernameRef,
-                    mapOf(
-                        "uid" to uid,
-                        "username" to username,
-                        "createdAt" to FieldValue.serverTimestamp()
-                    )
-                )
-            }
-
             val userRef = db.collection("users").document(uid)
             val userPayload = mapOf(
                 "uid" to uid,
                 "fullName" to trimmedName,
-                "username" to username,
+                "username" to "",
                 "email" to email,
                 "phone" to trimmedPhone,
                 "role" to role,
-                "specialty" to trimmedSpecialty,
+                "specialty" to roleSummary,
+                "specialties" to cleanRoles,
+                "upiId" to "",
+                "upiQrBase64" to "",
                 "status" to status,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -225,7 +193,7 @@ class StudioRepository(
                         "actorName" to trimmedName,
                         "type" to NotificationType.NEW_STAFF_SIGNUP.name,
                         "title" to "New Staff Sign-Up",
-                        "message" to "$trimmedName (@$username) registered as $trimmedSpecialty. Tap Team to approve access.",
+                        "message" to "$trimmedName registered as $roleSummary. Tap Team to approve access.",
                         "relatedEventId" to "",
                         "relatedBookingId" to "",
                         "readStatus" to "UNREAD",
@@ -239,11 +207,14 @@ class StudioRepository(
                 id = uid,
                 uid = uid,
                 fullName = trimmedName,
-                username = username,
+                username = "",
                 email = email,
                 phone = trimmedPhone,
                 role = role,
-                specialty = trimmedSpecialty,
+                specialty = roleSummary,
+                specialties = cleanRoles,
+                upiId = "",
+                upiQrBase64 = "",
                 status = status
             )
             Result.success(created)
@@ -258,14 +229,19 @@ class StudioRepository(
     suspend fun updateOwnProfile(
         fullName: String,
         phone: String,
-        specialty: String
+        specialties: List<String>
     ): Result<Unit> {
         val trimmedName = fullName.trim()
         val trimmedPhone = phone.trim()
-        val trimmedSpecialty = specialty.trim()
+        val cleanRoles = specialties
+            .map { it.trim() }
+            .filter { it.length in 2..60 }
+            .distinct()
+            .take(12)
+        val roleSummary = cleanRoles.joinToString(", ").take(200)
         if (trimmedName.length !in 2..100) return Result.failure(IllegalArgumentException("Full name must be 2–100 characters."))
         if (trimmedPhone.length !in 7..20) return Result.failure(IllegalArgumentException("Phone must be 7–20 characters."))
-        if (trimmedSpecialty.length !in 2..60) return Result.failure(IllegalArgumentException("Specialty must be 2–60 characters."))
+        if (cleanRoles.isEmpty() || roleSummary.length !in 2..200) return Result.failure(IllegalArgumentException("Select at least one role."))
 
         var path = "users/unknown"
         return try {
@@ -275,7 +251,36 @@ class StudioRepository(
                 mapOf(
                     "fullName" to trimmedName,
                     "phone" to trimmedPhone,
-                    "specialty" to trimmedSpecialty,
+                    "specialty" to roleSummary,
+                    "specialties" to cleanRoles,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateOwnPaymentDetails(
+        upiId: String,
+        upiQrBase64: String
+    ): Result<Unit> {
+        val cleanUpi = upiId.trim()
+        if (cleanUpi.length > 100) return Result.failure(IllegalArgumentException("UPI ID cannot exceed 100 characters."))
+        if (upiQrBase64.length > 250_000) return Result.failure(IllegalArgumentException("QR image is too large. Please pick a smaller image."))
+
+        var path = "users/unknown"
+        return try {
+            val uid = requireUserId()
+            path = "users/$uid"
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "upiId" to cleanUpi,
+                    "upiQrBase64" to upiQrBase64,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -449,6 +454,88 @@ class StudioRepository(
         )
     }
 
+    // --- DIRECT MESSAGES & PAYMENTS STREAMS ---
+
+    fun observeAllMessages(): Flow<List<StudioMessage>> = flow {
+        val uid = requireUserId()
+        val path = "messages"
+        emitAll(
+            db.collection("messages")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        StudioMessage::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedBy { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    logFlowErrorIfAuthenticated(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    fun observeStaffMessages(staffUid: String): Flow<List<StudioMessage>> = flow {
+        val uid = requireUserId()
+        check(uid == staffUid) { "Message stream must match authenticated UID." }
+        val path = "messages"
+        emitAll(
+            db.collection("messages")
+                .whereEqualTo("staffUid", staffUid)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        StudioMessage::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedBy { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    logFlowErrorIfAuthenticated(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    fun observeAllPayments(): Flow<List<StaffPayment>> = flow {
+        val uid = requireUserId()
+        val path = "payments"
+        emitAll(
+            db.collection("payments")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        StaffPayment::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    logFlowErrorIfAuthenticated(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    fun observeStaffPayments(staffUid: String): Flow<List<StaffPayment>> = flow {
+        val uid = requireUserId()
+        check(uid == staffUid) { "Payments stream must match authenticated UID." }
+        val path = "payments"
+        emitAll(
+            db.collection("payments")
+                .whereEqualTo("staffUid", staffUid)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        StaffPayment::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    logFlowErrorIfAuthenticated(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
     // --- ADMIN TEAM CONTROLS ---
 
     suspend fun approveStaffMember(
@@ -532,15 +619,23 @@ class StudioRepository(
         }
     }
 
-    suspend fun updateStaffSpecialty(targetUid: String, specialty: String): Result<Unit> {
-        val trimmed = specialty.trim()
-        if (trimmed.length !in 2..60) return Result.failure(IllegalArgumentException("Specialty must be 2–60 characters."))
+    suspend fun updateStaffSpecialties(targetUid: String, specialties: List<String>): Result<Unit> {
+        val cleanRoles = specialties
+            .map { it.trim() }
+            .filter { it.length in 2..60 }
+            .distinct()
+            .take(12)
+        val roleSummary = cleanRoles.joinToString(", ").take(200)
+        if (cleanRoles.isEmpty() || roleSummary.length !in 2..200) {
+            return Result.failure(IllegalArgumentException("Select at least one role."))
+        }
         val path = "users/$targetUid"
         return try {
             requireUserId()
             db.collection("users").document(targetUid).update(
                 mapOf(
-                    "specialty" to trimmed,
+                    "specialty" to roleSummary,
+                    "specialties" to cleanRoles,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -683,8 +778,10 @@ class StudioRepository(
         for (draft in eventDrafts) {
             validateEventDraft(draft)?.let { return Result.failure(IllegalArgumentException(it)) }
             for (crew in draft.crewDrafts) {
-                if (crew.dutyRole.trim().length !in 2..80) {
-                    return Result.failure(IllegalArgumentException("Duty role for ${crew.staff.fullName} must be 2–80 characters."))
+                val cleanRoles = crew.dutyRoles.map { it.trim() }.filter { it.length in 2..60 }.distinct().take(10)
+                val summary = cleanRoles.joinToString(", ").take(200)
+                if (cleanRoles.isEmpty() || summary.length !in 2..200) {
+                    return Result.failure(IllegalArgumentException("Select at least one role for ${crew.staff.fullName}."))
                 }
                 if (crew.reportingTime.trim().length !in 1..20) {
                     return Result.failure(IllegalArgumentException("Reporting time for ${crew.staff.fullName} is required."))
@@ -748,11 +845,12 @@ class StudioRepository(
                 val uniqueCrew = draft.crewDrafts.distinctBy { it.staff.uid }
                 uniqueCrew.forEach { crewDraft ->
                     val staff = crewDraft.staff
-                    val cleanRole = crewDraft.dutyRole.trim()
+                    val cleanRoles = crewDraft.dutyRoles.map { it.trim() }.filter { it.length in 2..60 }.distinct().take(10)
+                    val roleSummary = cleanRoles.joinToString(", ").take(200)
                     val cleanReportTime = crewDraft.reportingTime.trim().ifBlank { cleanStart }
                     val coCrewNames = uniqueCrew
                         .filter { it.staff.uid != staff.uid }
-                        .map { "${it.staff.fullName} (${it.dutyRole.trim()})" }
+                        .map { "${it.staff.fullName} (${it.rolesSummary()})" }
                         .take(15)
 
                     val assignRef = db.collection("assignments").document()
@@ -765,7 +863,8 @@ class StudioRepository(
                             "staffName" to staff.fullName.take(100),
                             "staffUsername" to staff.username.take(30),
                             "staffPhone" to staff.phone.take(20),
-                            "dutyRole" to cleanRole,
+                            "dutyRole" to roleSummary,
+                            "dutyRoles" to cleanRoles,
                             "reportingTime" to cleanReportTime,
                             "eventDate" to cleanEventDate,
                             "startTime" to cleanStart,
@@ -793,7 +892,7 @@ class StudioRepository(
                             "actorName" to adminName.ifBlank { "Studio Admin" }.take(100),
                             "type" to NotificationType.SHIFT_ASSIGNED.name,
                             "title" to "New Shoot Assigned",
-                            "message" to "New Shoot Assigned ($cleanRole): $cleanEventName (${client.fullName}) on $cleanEventDate at $cleanReportTime, Venue: $cleanVenue.",
+                            "message" to "New Shoot Assigned ($roleSummary): $cleanEventName (${client.fullName}) on $cleanEventDate at $cleanReportTime, Venue: $cleanVenue.",
                             "relatedEventId" to eventRef.id,
                             "relatedBookingId" to bookingRef.id,
                             "readStatus" to "UNREAD",
@@ -813,14 +912,17 @@ class StudioRepository(
         }
     }
 
-    suspend fun updateAssignmentRole(
+    suspend fun updateAssignmentRoles(
         assignment: StaffAssignment,
-        newDutyRole: String,
+        newDutyRoles: List<String>,
         newReportingTime: String
     ): Result<Unit> {
-        val cleanRole = newDutyRole.trim()
+        val cleanRoles = newDutyRoles.map { it.trim() }.filter { it.length in 2..60 }.distinct().take(10)
+        val roleSummary = cleanRoles.joinToString(", ").take(200)
         val cleanTime = newReportingTime.trim()
-        if (cleanRole.length !in 2..80) return Result.failure(IllegalArgumentException("Duty role must be 2–80 characters."))
+        if (cleanRoles.isEmpty() || roleSummary.length !in 2..200) {
+            return Result.failure(IllegalArgumentException("Select at least one role."))
+        }
         if (cleanTime.length !in 1..20) return Result.failure(IllegalArgumentException("Reporting time is required."))
 
         val path = "assignments/${assignment.id}"
@@ -839,7 +941,8 @@ class StudioRepository(
             batch.update(
                 db.collection("assignments").document(assignment.id),
                 mapOf(
-                    "dutyRole" to cleanRole,
+                    "dutyRole" to roleSummary,
+                    "dutyRoles" to cleanRoles,
                     "reportingTime" to cleanTime,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -848,7 +951,7 @@ class StudioRepository(
                 val updatedCoCrew = eventAssignments
                     .filter { it.id != other.id }
                     .map { item ->
-                        val role = if (item.id == assignment.id) cleanRole else item.dutyRole
+                        val role = if (item.id == assignment.id) roleSummary else item.dutyRolesDisplay()
                         "${item.staffName} ($role)"
                     }
                     .take(15)
@@ -1062,15 +1165,18 @@ class StudioRepository(
     suspend fun assignStaffToEvent(
         event: ShootEvent,
         staff: StudioUser,
-        dutyRole: String,
+        dutyRoles: List<String>,
         reportingTime: String,
         notes: String,
         adminName: String
     ): Result<String> {
-        val cleanRole = dutyRole.trim()
+        val cleanRoles = dutyRoles.map { it.trim() }.filter { it.length in 2..60 }.distinct().take(10)
+        val roleSummary = cleanRoles.joinToString(", ").take(200)
         val cleanTime = reportingTime.trim()
         val cleanNotes = notes.trim()
-        if (cleanRole.length !in 2..80) return Result.failure(IllegalArgumentException("Duty role must be 2–80 characters."))
+        if (cleanRoles.isEmpty() || roleSummary.length !in 2..200) {
+            return Result.failure(IllegalArgumentException("Select at least one role for this shift."))
+        }
         if (cleanTime.length !in 1..20) return Result.failure(IllegalArgumentException("Reporting time is required."))
         if (cleanNotes.length > 1000) return Result.failure(IllegalArgumentException("Shift notes cannot exceed 1000 characters."))
 
@@ -1089,14 +1195,14 @@ class StudioRepository(
                 return Result.failure(IllegalStateException("${staff.fullName} is already assigned to this event."))
             }
 
-            val allCrewNames = (existingForEvent.map { "${it.staffName} (${it.dutyRole})" } +
-                "${staff.fullName} ($cleanRole)").take(15)
+            val allCrewNames = (existingForEvent.map { "${it.staffName} (${it.dutyRolesDisplay()})" } +
+                "${staff.fullName} ($roleSummary)").take(15)
 
             val batch = db.batch()
             val assignRef = db.collection("assignments").document()
             path = assignRef.path
 
-            val coCrewForNew = existingForEvent.map { "${it.staffName} (${it.dutyRole})" }.take(15)
+            val coCrewForNew = existingForEvent.map { "${it.staffName} (${it.dutyRolesDisplay()})" }.take(15)
             batch.set(
                 assignRef,
                 mapOf(
@@ -1106,7 +1212,8 @@ class StudioRepository(
                     "staffName" to staff.fullName.take(100),
                     "staffUsername" to staff.username.take(30),
                     "staffPhone" to staff.phone.take(20),
-                    "dutyRole" to cleanRole,
+                    "dutyRole" to roleSummary,
+                    "dutyRoles" to cleanRoles,
                     "reportingTime" to cleanTime,
                     "eventDate" to event.eventDate,
                     "startTime" to event.startTime,
@@ -1147,7 +1254,7 @@ class StudioRepository(
                     "actorName" to adminName.ifBlank { "Studio Admin" }.take(100),
                     "type" to NotificationType.SHIFT_ASSIGNED.name,
                     "title" to "New Shoot Assigned",
-                    "message" to "New Shoot Assigned: ${event.eventName} (${event.clientName}) on ${event.eventDate} at $cleanTime, Venue: ${event.venueName}. Open My Dates to confirm.",
+                    "message" to "New Shoot Assigned ($roleSummary): ${event.eventName} (${event.clientName}) on ${event.eventDate} at $cleanTime, Venue: ${event.venueName}. Open My Dates to confirm.",
                     "relatedEventId" to event.id,
                     "relatedBookingId" to event.bookingId,
                     "readStatus" to "UNREAD",
@@ -1304,6 +1411,263 @@ class StudioRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, "notifications")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteNotification(notificationId: String): Result<Unit> {
+        val path = "notifications/$notificationId"
+        return try {
+            requireUserId()
+            require(notificationId.isNotBlank())
+            db.collection("notifications").document(notificationId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun clearAllNotifications(notifications: List<StudioNotification>): Result<Unit> {
+        if (notifications.isEmpty()) return Result.success(Unit)
+        return try {
+            requireUserId()
+            notifications.chunked(200).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { notif ->
+                    batch.delete(db.collection("notifications").document(notif.id))
+                }
+                batch.commit().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "notifications")
+            Result.failure(e)
+        }
+    }
+
+    // --- DIRECT IN-APP MESSAGING (ADMIN <-> STAFF) ---
+
+    suspend fun sendDirectMessage(
+        staffUid: String,
+        staffName: String,
+        senderName: String,
+        senderRole: UserRole,
+        body: String
+    ): Result<String> {
+        val cleanBody = body.trim()
+        if (cleanBody.length !in 1..1000) {
+            return Result.failure(IllegalArgumentException("Message must be between 1 and 1000 characters."))
+        }
+        var path = "messages"
+        return try {
+            val senderUid = requireUserId()
+            val cleanSenderName = senderName.ifBlank {
+                if (senderRole == UserRole.ADMIN) "Studio Admin" else staffName
+            }.take(100)
+            val batch = db.batch()
+            val msgRef = db.collection("messages").document()
+            path = msgRef.path
+            batch.set(
+                msgRef,
+                mapOf(
+                    "staffUid" to staffUid,
+                    "staffName" to staffName.ifBlank { "Crew Member" }.take(100),
+                    "senderUid" to senderUid,
+                    "senderName" to cleanSenderName,
+                    "senderRole" to senderRole.name,
+                    "body" to cleanBody,
+                    "readStatus" to "UNREAD",
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+
+            val notifRef = db.collection("notifications").document()
+            val isFromAdmin = senderRole == UserRole.ADMIN
+            batch.set(
+                notifRef,
+                mapOf(
+                    "recipientUid" to if (isFromAdmin) staffUid else ADMIN_BROADCAST_UID,
+                    "recipientRole" to if (isFromAdmin) UserRole.STAFF.name else UserRole.ADMIN.name,
+                    "actorUid" to senderUid,
+                    "actorName" to cleanSenderName,
+                    "type" to NotificationType.DIRECT_MESSAGE.name,
+                    "title" to if (isFromAdmin) "Message from $cleanSenderName" else "Reply from $cleanSenderName",
+                    "message" to cleanBody.take(400),
+                    "relatedEventId" to "",
+                    "relatedBookingId" to "",
+                    "readStatus" to "UNREAD",
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+            Result.success(msgRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markThreadMessagesRead(
+        messages: List<StudioMessage>,
+        readerRole: UserRole
+    ): Result<Unit> {
+        val toMark = messages.filter {
+            it.readStatus == "UNREAD" && it.senderRole != readerRole.name
+        }
+        if (toMark.isEmpty()) return Result.success(Unit)
+        return try {
+            requireUserId()
+            val batch = db.batch()
+            toMark.take(100).forEach { msg ->
+                batch.update(
+                    db.collection("messages").document(msg.id),
+                    mapOf("readStatus" to "READ")
+                )
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "messages")
+            Result.failure(e)
+        }
+    }
+
+    // --- STAFF PAYMENTS LEDGER ---
+
+    suspend fun recordStaffPayment(
+        staff: StudioUser,
+        amountInr: Double,
+        shootTitle: String,
+        note: String,
+        referenceId: String,
+        status: PaymentStatus,
+        adminName: String
+    ): Result<String> {
+        if (amountInr <= 0.0 || amountInr > 10_000_000.0) {
+            return Result.failure(IllegalArgumentException("Enter a valid payment amount in ₹."))
+        }
+        val cleanShoot = shootTitle.trim().take(120)
+        val cleanNote = note.trim().take(300)
+        val cleanRef = referenceId.trim().take(100)
+        val cleanAdminName = adminName.ifBlank { "Studio Admin" }.take(100)
+
+        var path = "payments"
+        return try {
+            val adminUid = requireUserId()
+            val batch = db.batch()
+            val paymentRef = db.collection("payments").document()
+            path = paymentRef.path
+            batch.set(
+                paymentRef,
+                mapOf(
+                    "staffUid" to staff.uid,
+                    "staffName" to staff.fullName.take(100),
+                    "staffUpiId" to staff.upiId.take(100),
+                    "amountInr" to amountInr,
+                    "shootTitle" to cleanShoot,
+                    "note" to cleanNote,
+                    "referenceId" to cleanRef,
+                    "status" to status.name,
+                    "paidByUid" to adminUid,
+                    "paidByName" to cleanAdminName,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+
+            val notifRef = db.collection("notifications").document()
+            val amountLabel = "₹${amountInr.toInt()}"
+            val summaryTitle = if (status == PaymentStatus.PAID) "Payment Sent: $amountLabel" else "Payment Scheduled: $amountLabel"
+            val summaryMsg = buildString {
+                append(if (status == PaymentStatus.PAID) "$cleanAdminName marked $amountLabel as PAID" else "$cleanAdminName logged a pending payout of $amountLabel")
+                if (cleanShoot.isNotBlank()) append(" for $cleanShoot")
+                if (cleanRef.isNotBlank()) append(" (Ref: $cleanRef)")
+                append(".")
+            }.take(400)
+
+            batch.set(
+                notifRef,
+                mapOf(
+                    "recipientUid" to staff.uid,
+                    "recipientRole" to UserRole.STAFF.name,
+                    "actorUid" to adminUid,
+                    "actorName" to cleanAdminName,
+                    "type" to NotificationType.PAYMENT_RECEIVED.name,
+                    "title" to summaryTitle,
+                    "message" to summaryMsg,
+                    "relatedEventId" to "",
+                    "relatedBookingId" to "",
+                    "readStatus" to "UNREAD",
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+            Result.success(paymentRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markPaymentPaid(
+        payment: StaffPayment,
+        referenceId: String,
+        adminName: String
+    ): Result<Unit> {
+        val cleanRef = referenceId.trim().take(100)
+        val cleanAdminName = adminName.ifBlank { "Studio Admin" }.take(100)
+        val path = "payments/${payment.id}"
+        return try {
+            val adminUid = requireUserId()
+            val batch = db.batch()
+            batch.update(
+                db.collection("payments").document(payment.id),
+                mapOf(
+                    "status" to PaymentStatus.PAID.name,
+                    "referenceId" to cleanRef.ifBlank { payment.referenceId },
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            val notifRef = db.collection("notifications").document()
+            val amountLabel = "₹${payment.amountInr.toInt()}"
+            batch.set(
+                notifRef,
+                mapOf(
+                    "recipientUid" to payment.staffUid,
+                    "recipientRole" to UserRole.STAFF.name,
+                    "actorUid" to adminUid,
+                    "actorName" to cleanAdminName,
+                    "type" to NotificationType.PAYMENT_RECEIVED.name,
+                    "title" to "Payment Paid: $amountLabel",
+                    "message" to buildString {
+                        append("$cleanAdminName completed your payout of $amountLabel")
+                        if (payment.shootTitle.isNotBlank()) append(" for ${payment.shootTitle}")
+                        if (cleanRef.isNotBlank()) append(" (Ref: $cleanRef)")
+                        append(".")
+                    }.take(400),
+                    "relatedEventId" to "",
+                    "relatedBookingId" to "",
+                    "readStatus" to "UNREAD",
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }

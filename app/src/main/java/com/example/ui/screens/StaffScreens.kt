@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,31 +18,42 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EventAvailable
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -77,7 +89,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,10 +100,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AckStatus
 import com.example.data.AppThemeMode
 import com.example.data.ExternalIntents
+import com.example.data.PaymentStatus
+import com.example.data.QrImageHelper
 import com.example.data.StaffAssignment
+import com.example.data.StaffPayment
+import com.example.data.StudioMessage
 import com.example.data.StudioPresets
 import com.example.data.StudioUser
 import com.example.data.UiState
+import com.example.data.UserRole
 import com.example.ui.StaffViewModel
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.HairlineCard
@@ -109,6 +128,8 @@ private enum class StaffTab(
     val testTag: String
 ) {
     MY_DATES("My Dates", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth, "staff_tab_my_dates"),
+    MESSAGES("Messages", Icons.Filled.Forum, Icons.Outlined.Forum, "staff_tab_messages"),
+    PAYMENTS("Payments", Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet, "staff_tab_payments"),
     PROFILE("Profile", Icons.Filled.Person, Icons.Outlined.PersonOutline, "staff_tab_profile")
 }
 
@@ -129,15 +150,25 @@ fun StaffHomeShell(
 ) {
     val assignmentsState by viewModel.assignmentsState.collectAsStateWithLifecycle()
     val notificationsState by viewModel.notificationsState.collectAsStateWithLifecycle()
+    val messagesState by viewModel.messagesState.collectAsStateWithLifecycle()
+    val paymentsState by viewModel.paymentsState.collectAsStateWithLifecycle()
     val confirmingIds by viewModel.confirmingIds.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
     val feedback by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
     val assignments = (assignmentsState as? UiState.Success)?.data.orEmpty()
     val notifications = (notificationsState as? UiState.Success)?.data.orEmpty()
+    val messages = (messagesState as? UiState.Success)?.data.orEmpty()
+    val payments = (paymentsState as? UiState.Success)?.data.orEmpty()
+
     val unreadCount = remember(notifications) { notifications.count { it.unread() } }
+    val unreadMessagesCount = remember(messages) {
+        messages.count { it.unread() && it.senderRole == UserRole.ADMIN.name }
+    }
 
     var currentTab by remember { mutableStateOf(StaffTab.MY_DATES) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
+    var showUpiSetupSheet by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(feedback) {
@@ -163,7 +194,7 @@ fun StaffHomeShell(
                     Column {
                         HorizontalDivider(color = StudioTheme.colors.hairline)
                         NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.background,
+                            containerColor = MaterialTheme.colorScheme.surface,
                             tonalElevation = 0.dp
                         ) {
                             StaffTab.entries.forEach { tab ->
@@ -172,15 +203,16 @@ fun StaffHomeShell(
                                     selected = selected,
                                     onClick = { currentTab = tab },
                                     icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.label
+                                        StaffTabIcon(
+                                            tab = tab,
+                                            selected = selected,
+                                            badgeCount = if (tab == StaffTab.MESSAGES) unreadMessagesCount else 0
                                         )
                                     },
                                     label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = StudioTheme.colors.accentRed,
-                                        selectedTextColor = StudioTheme.colors.accentRed,
+                                        selectedIconColor = StudioTheme.colors.accentGlow,
+                                        selectedTextColor = StudioTheme.colors.accentGlow,
                                         unselectedIconColor = StudioTheme.colors.secondaryText,
                                         unselectedTextColor = StudioTheme.colors.secondaryText,
                                         indicatorColor = StudioTheme.colors.accentSoft
@@ -200,7 +232,7 @@ fun StaffHomeShell(
             ) {
                 if (useRail) {
                     NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.background,
+                        containerColor = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.fillMaxHeight()
                     ) {
                         StaffTab.entries.forEach { tab ->
@@ -209,15 +241,16 @@ fun StaffHomeShell(
                                 selected = selected,
                                 onClick = { currentTab = tab },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tab.label
+                                    StaffTabIcon(
+                                        tab = tab,
+                                        selected = selected,
+                                        badgeCount = if (tab == StaffTab.MESSAGES) unreadMessagesCount else 0
                                     )
                                 },
                                 label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = StudioTheme.colors.accentRed,
-                                    selectedTextColor = StudioTheme.colors.accentRed,
+                                    selectedIconColor = StudioTheme.colors.accentGlow,
+                                    selectedTextColor = StudioTheme.colors.accentGlow,
                                     unselectedIconColor = StudioTheme.colors.secondaryText,
                                     unselectedTextColor = StudioTheme.colors.secondaryText,
                                     indicatorColor = StudioTheme.colors.accentSoft
@@ -244,13 +277,33 @@ fun StaffHomeShell(
                             onConfirmShift = { viewModel.confirmShift(it) }
                         )
 
+                        StaffTab.MESSAGES -> StaffMessagesTab(
+                            messagesState = messagesState,
+                            busy = busy,
+                            unreadNotifications = unreadCount,
+                            onOpenNotifications = { showNotificationsSheet = true },
+                            onMarkRead = { viewModel.markMessagesRead(messages) },
+                            onSendMessage = { body, onSent -> viewModel.sendReplyToAdmin(body, onSent) }
+                        )
+
+                        StaffTab.PAYMENTS -> StaffPaymentsTab(
+                            user = staffUser,
+                            paymentsState = paymentsState,
+                            unreadNotifications = unreadCount,
+                            onOpenNotifications = { showNotificationsSheet = true },
+                            onOpenUpiSetup = { showUpiSetupSheet = true }
+                        )
+
                         StaffTab.PROFILE -> StaffProfileTab(
                             user = staffUser,
                             assignments = assignments,
+                            payments = payments,
                             themeMode = themeMode,
+                            busy = busy,
                             onThemeModeChange = onThemeModeChange,
-                            onUpdateProfile = { name, phone, spec, onDone ->
-                                viewModel.updateProfile(name, phone, spec, onDone)
+                            onOpenUpiSetup = { showUpiSetupSheet = true },
+                            onUpdateProfile = { name, phone, roles, onDone ->
+                                viewModel.updateProfile(name, phone, roles, onDone)
                             },
                             onSignOut = onSignOut
                         )
@@ -264,8 +317,45 @@ fun StaffHomeShell(
         NotificationsSheet(
             notifications = notifications,
             onMarkAllRead = { viewModel.markAllNotificationsRead(notifications) },
+            onClearAll = { viewModel.clearAllNotifications(notifications) },
             onMarkSingleRead = { viewModel.markNotificationRead(it) },
+            onDeleteSingle = { viewModel.deleteNotification(it) },
             onDismiss = { showNotificationsSheet = false }
+        )
+    }
+
+    if (showUpiSetupSheet) {
+        StaffUpiSetupSheet(
+            currentUpiId = staffUser.upiId,
+            currentQrBase64 = staffUser.upiQrBase64,
+            busy = busy,
+            onSave = { upi, qr, onDone ->
+                viewModel.updatePaymentDetails(upi, qr, onDone)
+            },
+            onDismiss = { showUpiSetupSheet = false }
+        )
+    }
+}
+
+@Composable
+private fun StaffTabIcon(tab: StaffTab, selected: Boolean, badgeCount: Int) {
+    if (badgeCount > 0) {
+        BadgedBox(
+            badge = {
+                Badge(containerColor = StudioTheme.colors.accentRed) {
+                    Text(badgeCount.toString())
+                }
+            }
+        ) {
+            Icon(
+                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                contentDescription = tab.label
+            )
+        }
+    } else {
+        Icon(
+            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+            contentDescription = tab.label
         )
     }
 }
@@ -321,7 +411,7 @@ private fun StaffMyDatesTab(
                     Icon(
                         imageVector = if (calendarMode) Icons.Filled.ViewAgenda else Icons.Filled.CalendarMonth,
                         contentDescription = if (calendarMode) "Switch to list view" else "Switch to calendar view",
-                        tint = if (calendarMode) StudioTheme.colors.accentRed else MaterialTheme.colorScheme.onBackground
+                        tint = if (calendarMode) StudioTheme.colors.accentGlow else MaterialTheme.colorScheme.onBackground
                     )
                 }
                 NotificationBellButton(
@@ -389,15 +479,13 @@ private fun StaffMyDatesTab(
                     } else {
                         if (todayShifts.isNotEmpty()) {
                             item(key = "section_today") {
-                                Text("Today", style = MaterialTheme.typography.titleMedium, color = StudioTheme.colors.accentRed)
+                                Text("Today", style = MaterialTheme.typography.titleMedium, color = StudioTheme.colors.accentGlow)
                             }
                             items(todayShifts, key = { it.id }) { shift ->
                                 StaffShiftCard(
                                     assignment = shift,
                                     isConfirming = shift.id in confirmingIds,
-                                    onMapsClick = {
-                                        ExternalIntents.openGoogleMaps(context, shift.mapsUrl, shift.venueName)
-                                    },
+                                    onMapsClick = { ExternalIntents.openGoogleMaps(context, shift.mapsUrl, shift.venueName) },
                                     onConfirmClick = { onConfirmShift(shift) }
                                 )
                             }
@@ -415,9 +503,7 @@ private fun StaffMyDatesTab(
                                 StaffShiftCard(
                                     assignment = shift,
                                     isConfirming = shift.id in confirmingIds,
-                                    onMapsClick = {
-                                        ExternalIntents.openGoogleMaps(context, shift.mapsUrl, shift.venueName)
-                                    },
+                                    onMapsClick = { ExternalIntents.openGoogleMaps(context, shift.mapsUrl, shift.venueName) },
                                     onConfirmClick = { onConfirmShift(shift) }
                                 )
                             }
@@ -436,9 +522,7 @@ private fun StaffMyDatesTab(
                                 StaffShiftCard(
                                     assignment = shift,
                                     isConfirming = shift.id in confirmingIds,
-                                    onMapsClick = {
-                                        ExternalIntents.openGoogleMaps(context, shift.mapsUrl, shift.venueName)
-                                    },
+                                    onMapsClick = { ExternalIntents.openGoogleMaps(context, shift.mapsUrl, shift.venueName) },
                                     onConfirmClick = { onConfirmShift(shift) }
                                 )
                             }
@@ -451,6 +535,404 @@ private fun StaffMyDatesTab(
 }
 
 @Composable
+private fun StaffMessagesTab(
+    messagesState: UiState<List<StudioMessage>>,
+    busy: Boolean,
+    unreadNotifications: Int,
+    onOpenNotifications: () -> Unit,
+    onMarkRead: () -> Unit,
+    onSendMessage: (String, () -> Unit) -> Unit
+) {
+    val messages = (messagesState as? UiState.Success)?.data.orEmpty()
+    var draft by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) {
+            onMarkRead()
+            listState.animateScrollToItem(messages.lastIndex)
+        }
+    }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = StudioTheme.colors.accentRed,
+        unfocusedBorderColor = StudioTheme.colors.hairline,
+        focusedLabelColor = StudioTheme.colors.accentGlow
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text("Studio Admin Chat", style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    text = "Direct messages & schedule updates",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StudioTheme.colors.accentGlow
+                )
+            }
+            NotificationBellButton(
+                unreadCount = unreadNotifications,
+                onClick = onOpenNotifications
+            )
+        }
+        HorizontalDivider(color = StudioTheme.colors.hairline)
+
+        when (messagesState) {
+            UiState.Loading -> {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = StudioTheme.colors.accentRed)
+                }
+            }
+            is UiState.Error -> {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    EmptyStateView(
+                        icon = Icons.Filled.Forum,
+                        title = "Unable to load messages",
+                        subtitle = messagesState.message
+                    )
+                }
+            }
+            is UiState.Success -> {
+                if (messages.isEmpty()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        EmptyStateView(
+                            icon = Icons.Filled.Forum,
+                            title = "No messages yet",
+                            subtitle = "Messages from Studio Admin appear here immediately. You can also send a quick message below."
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(messages, key = { it.id }) { msg ->
+                            MessageBubble(
+                                message = msg,
+                                isMine = msg.senderRole == UserRole.STAFF.name
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(color = StudioTheme.colors.hairline)
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                placeholder = { Text("Message Studio Admin…") },
+                colors = fieldColors,
+                maxLines = 3,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("staff_message_input")
+            )
+            IconButton(
+                onClick = {
+                    val clean = draft.trim()
+                    if (clean.isNotEmpty() && !busy) {
+                        onSendMessage(clean) { draft = "" }
+                    }
+                },
+                enabled = draft.trim().isNotEmpty() && !busy,
+                modifier = Modifier
+                    .size(50.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (draft.trim().isNotEmpty()) StudioTheme.colors.accentRed
+                        else StudioTheme.colors.chipFill
+                    )
+                    .testTag("staff_send_message_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Send,
+                    contentDescription = "Send message",
+                    tint = if (draft.trim().isNotEmpty()) Color.White else StudioTheme.colors.secondaryText
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StaffPaymentsTab(
+    user: StudioUser,
+    paymentsState: UiState<List<StaffPayment>>,
+    unreadNotifications: Int,
+    onOpenNotifications: () -> Unit,
+    onOpenUpiSetup: () -> Unit
+) {
+    val payments = (paymentsState as? UiState.Success)?.data.orEmpty()
+    val totalReceived = remember(payments) {
+        payments.filter { it.statusEnum() == PaymentStatus.PAID }.sumOf { it.amountInr }
+    }
+    val totalPending = remember(payments) {
+        payments.filter { it.statusEnum() == PaymentStatus.PENDING }.sumOf { it.amountInr }
+    }
+    val qrBitmap = remember(user.upiQrBase64) {
+        QrImageHelper.decodeBase64ToBitmap(user.upiQrBase64)
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text("Payments & UPI", style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    text = "Receive studio payouts directly",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StudioTheme.colors.accentGlow
+                )
+            }
+            NotificationBellButton(
+                unreadCount = unreadNotifications,
+                onClick = onOpenNotifications
+            )
+        }
+        HorizontalDivider(color = StudioTheme.colors.hairline)
+
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            item(key = "payout_stats") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    HairlineCard(
+                        modifier = Modifier.weight(1f),
+                        backgroundColor = StudioTheme.colors.cardFill,
+                        borderColor = StudioTheme.colors.success.copy(alpha = 0.35f)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = "₹${totalReceived.toInt()}",
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = StudioTheme.colors.success
+                            )
+                            Text(
+                                text = "Total Received",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = StudioTheme.colors.secondaryText
+                            )
+                        }
+                    }
+                    HairlineCard(
+                        modifier = Modifier.weight(1f),
+                        backgroundColor = StudioTheme.colors.cardFill,
+                        borderColor = StudioTheme.colors.accentRed.copy(alpha = 0.35f)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = "₹${totalPending.toInt()}",
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = StudioTheme.colors.accentGlow
+                            )
+                            Text(
+                                text = "Scheduled / Pending",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = StudioTheme.colors.secondaryText
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "upi_card") {
+                HairlineCard(
+                    backgroundColor = StudioTheme.colors.cardFill,
+                    borderColor = StudioTheme.colors.accentRed.copy(alpha = 0.45f)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "YOUR PAYOUT UPI",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = StudioTheme.colors.accentGlow
+                                )
+                                Text(
+                                    text = user.upiId.ifBlank { "Not added yet" },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (user.upiId.isNotBlank()) {
+                                        MaterialTheme.colorScheme.onBackground
+                                    } else {
+                                        StudioTheme.colors.secondaryText
+                                    }
+                                )
+                            }
+                            StatusPill(
+                                text = if (user.hasPaymentDetails()) "READY" else "SETUP",
+                                containerColor = if (user.hasPaymentDetails()) StudioTheme.colors.successSoft else StudioTheme.colors.accentSoft,
+                                contentColor = if (user.hasPaymentDetails()) StudioTheme.colors.success else StudioTheme.colors.accentGlow
+                            )
+                        }
+
+                        if (qrBitmap != null) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.White,
+                                modifier = Modifier.size(164.dp)
+                            ) {
+                                Image(
+                                    bitmap = qrBitmap.asImageBitmap(),
+                                    contentDescription = "Your payment QR code",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.padding(8.dp)
+                                )
+                            }
+                        }
+
+                        Button(
+                            onClick = onOpenUpiSetup,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = StudioTheme.colors.accentRed,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .testTag("open_upi_setup_button")
+                        ) {
+                            Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (user.hasPaymentDetails()) "Edit UPI ID / QR Code" else "Add UPI ID or QR Code",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "history_header") {
+                Text("Payout History (${payments.size})", style = MaterialTheme.typography.titleMedium)
+            }
+
+            when (paymentsState) {
+                UiState.Loading -> {
+                    item(key = "payments_loading") {
+                        Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = StudioTheme.colors.accentRed)
+                        }
+                    }
+                }
+                is UiState.Error -> {
+                    item(key = "payments_err") {
+                        EmptyStateView(
+                            icon = Icons.Filled.AccountBalanceWallet,
+                            title = "Unable to load payouts",
+                            subtitle = paymentsState.message
+                        )
+                    }
+                }
+                is UiState.Success -> {
+                    if (payments.isEmpty()) {
+                        item(key = "payments_empty") {
+                            EmptyStateView(
+                                icon = Icons.Filled.AccountBalanceWallet,
+                                title = "No payouts recorded yet",
+                                subtitle = "Once the Studio Admin records a payment for your shoots, it will appear here in real time."
+                            )
+                        }
+                    } else {
+                        items(payments, key = { it.id }) { payment ->
+                            val isPaid = payment.statusEnum() == PaymentStatus.PAID
+                            HairlineCard(backgroundColor = StudioTheme.colors.cardFill) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            text = "₹${payment.amountInr.toInt()}${if (payment.shootTitle.isNotBlank()) " • ${payment.shootTitle}" else ""}",
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
+                                        if (payment.note.isNotBlank()) {
+                                            Text(
+                                                text = payment.note,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = StudioTheme.colors.secondaryText
+                                            )
+                                        }
+                                        if (payment.referenceId.isNotBlank()) {
+                                            Text(
+                                                text = "UTR / Ref: ${payment.referenceId}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = StudioTheme.colors.accentGlow
+                                            )
+                                        }
+                                        Text(
+                                            text = StudioDateUtils.formatTimestamp(payment.createdAt),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = StudioTheme.colors.secondaryText
+                                        )
+                                    }
+                                    StatusPill(
+                                        text = if (isPaid) "PAID" else "PENDING",
+                                        containerColor = if (isPaid) StudioTheme.colors.successSoft else StudioTheme.colors.accentSoft,
+                                        contentColor = if (isPaid) StudioTheme.colors.success else StudioTheme.colors.accentGlow
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun StaffShiftCard(
     assignment: StaffAssignment,
     isConfirming: Boolean,
@@ -458,6 +940,8 @@ private fun StaffShiftCard(
     onConfirmClick: () -> Unit
 ) {
     val isConfirmed = assignment.ackStatusEnum() == AckStatus.CONFIRMED
+    val roles = remember(assignment.dutyRoles, assignment.dutyRole) { assignment.resolvedDutyRoles() }
+
     HairlineCard(
         modifier = Modifier.testTag("staff_shift_card_${assignment.id}")
     ) {
@@ -467,7 +951,6 @@ private fun StaffShiftCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Row 1: Date & Day + Duty Role pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -476,16 +959,29 @@ private fun StaffShiftCard(
                 Text(
                     text = StudioDateUtils.formatDisplayDate(assignment.eventDate),
                     style = MaterialTheme.typography.labelLarge,
-                    color = StudioTheme.colors.accentRed
+                    color = StudioTheme.colors.accentGlow
                 )
                 StatusPill(
-                    text = assignment.dutyRole.uppercase(),
-                    containerColor = StudioTheme.colors.chipFill,
-                    contentColor = MaterialTheme.colorScheme.onBackground
+                    text = if (isConfirmed) "CONFIRMED" else "ACTION NEEDED",
+                    containerColor = if (isConfirmed) StudioTheme.colors.successSoft else StudioTheme.colors.accentSoft,
+                    contentColor = if (isConfirmed) StudioTheme.colors.success else StudioTheme.colors.accentGlow
                 )
             }
 
-            // Row 2: Event & Client Name
+            // Multi-role chips
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                roles.forEach { role ->
+                    StatusPill(
+                        text = role.uppercase(),
+                        containerColor = StudioTheme.colors.chipFill,
+                        contentColor = StudioTheme.colors.accentGlow
+                    )
+                }
+            }
+
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = assignment.eventName,
@@ -499,7 +995,6 @@ private fun StaffShiftCard(
                 )
             }
 
-            // Row 3: Reporting Time & Co-Crew
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -536,7 +1031,6 @@ private fun StaffShiftCard(
                 }
             }
 
-            // Row 4: Venue + Maps button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -587,7 +1081,6 @@ private fun StaffShiftCard(
                 )
             }
 
-            // Row 5: Confirm Shift button or Confirmed ✓ outlined pill
             if (isConfirmed) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -652,14 +1145,20 @@ private fun StaffShiftCard(
 private fun StaffProfileTab(
     user: StudioUser,
     assignments: List<StaffAssignment>,
+    payments: List<StaffPayment>,
     themeMode: AppThemeMode,
+    busy: Boolean,
     onThemeModeChange: (AppThemeMode) -> Unit,
-    onUpdateProfile: (String, String, String, () -> Unit) -> Unit,
+    onOpenUpiSetup: () -> Unit,
+    onUpdateProfile: (String, String, List<String>, () -> Unit) -> Unit,
     onSignOut: () -> Unit
 ) {
     val today = remember { StudioDateUtils.todayIso() }
     val completedCount = remember(assignments, today) { assignments.count { it.eventDate < today } }
     val upcomingCount = remember(assignments, today) { assignments.count { it.eventDate >= today } }
+    val totalEarned = remember(payments) {
+        payments.filter { it.statusEnum() == PaymentStatus.PAID }.sumOf { it.amountInr }
+    }
     var showEditSheet by remember { mutableStateOf(false) }
 
     Column(
@@ -679,17 +1178,20 @@ private fun StaffProfileTab(
                 onClick = { showEditSheet = true },
                 modifier = Modifier.testTag("staff_edit_profile_button")
             ) {
-                Icon(Icons.Filled.Edit, contentDescription = "Edit profile")
+                Icon(Icons.Filled.Edit, contentDescription = "Edit profile & roles")
             }
         }
 
-        HairlineCard(backgroundColor = StudioTheme.colors.cardFill) {
+        HairlineCard(
+            backgroundColor = StudioTheme.colors.cardFill,
+            borderColor = StudioTheme.colors.accentRed.copy(alpha = 0.35f)
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -701,41 +1203,98 @@ private fun StaffProfileTab(
                     Text(
                         text = user.fullName.firstOrNull()?.uppercase() ?: "S",
                         style = MaterialTheme.typography.headlineLarge,
-                        color = StudioTheme.colors.accentRed
+                        color = StudioTheme.colors.accentGlow
                     )
                 }
                 Text(user.fullName, style = MaterialTheme.typography.headlineMedium)
-                Text("@${user.username}", style = MaterialTheme.typography.bodyMedium, color = StudioTheme.colors.secondaryText)
-                StatusPill(
-                    text = user.specialty.uppercase(),
-                    containerColor = StudioTheme.colors.successSoft,
-                    contentColor = StudioTheme.colors.success
+                Text(
+                    text = listOf(user.phone, user.email).filter { it.isNotBlank() }.joinToString(" • "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StudioTheme.colors.secondaryText
                 )
-                Text(user.phone, style = MaterialTheme.typography.bodySmall, color = StudioTheme.colors.secondaryText)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    user.resolvedSpecialties().forEach { role ->
+                        StatusPill(
+                            text = role.uppercase(),
+                            containerColor = StudioTheme.colors.accentSoft,
+                            contentColor = StudioTheme.colors.accentGlow
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = { showEditSheet = true },
+                    border = BorderStroke(1.dp, StudioTheme.colors.accentRed.copy(alpha = 0.6f))
+                ) {
+                    Icon(Icons.Filled.Edit, contentDescription = null, tint = StudioTheme.colors.accentGlow, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Edit Roles & Info", color = StudioTheme.colors.accentGlow)
+                }
             }
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             HairlineCard(
                 modifier = Modifier.weight(1f),
                 backgroundColor = StudioTheme.colors.cardFill
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(upcomingCount.toString(), style = MaterialTheme.typography.headlineLarge, color = StudioTheme.colors.accentRed)
-                    Text("Upcoming Shoots", style = MaterialTheme.typography.labelMedium, color = StudioTheme.colors.secondaryText)
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(upcomingCount.toString(), style = MaterialTheme.typography.headlineMedium, color = StudioTheme.colors.accentGlow)
+                    Text("Upcoming", style = MaterialTheme.typography.labelSmall, color = StudioTheme.colors.secondaryText)
                 }
             }
             HairlineCard(
                 modifier = Modifier.weight(1f),
                 backgroundColor = StudioTheme.colors.cardFill
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(completedCount.toString(), style = MaterialTheme.typography.headlineLarge, color = StudioTheme.colors.success)
-                    Text("Shoots Completed", style = MaterialTheme.typography.labelMedium, color = StudioTheme.colors.secondaryText)
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(completedCount.toString(), style = MaterialTheme.typography.headlineMedium, color = StudioTheme.colors.success)
+                    Text("Completed", style = MaterialTheme.typography.labelSmall, color = StudioTheme.colors.secondaryText)
                 }
+            }
+            HairlineCard(
+                modifier = Modifier.weight(1f),
+                backgroundColor = StudioTheme.colors.cardFill
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text("₹${totalEarned.toInt()}", style = MaterialTheme.typography.headlineMedium, color = StudioTheme.colors.success)
+                    Text("Earned", style = MaterialTheme.typography.labelSmall, color = StudioTheme.colors.secondaryText)
+                }
+            }
+        }
+
+        HairlineCard(
+            onClick = onOpenUpiSetup,
+            backgroundColor = StudioTheme.colors.cardFill
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Filled.QrCode2, contentDescription = null, tint = StudioTheme.colors.accentGlow)
+                    Column {
+                        Text("UPI ID & QR Code", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = user.upiId.ifBlank { "Tap to configure payout details" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StudioTheme.colors.secondaryText
+                        )
+                    }
+                }
+                Text("Edit", style = MaterialTheme.typography.labelLarge, color = StudioTheme.colors.accentGlow)
             }
         }
 
@@ -748,7 +1307,7 @@ private fun StaffProfileTab(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Filled.DarkMode, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Filled.DarkMode, contentDescription = null, tint = StudioTheme.colors.accentGlow, modifier = Modifier.size(20.dp))
                     Text("Theme Mode", style = MaterialTheme.typography.titleMedium)
                 }
                 Row(
@@ -785,12 +1344,17 @@ private fun StaffProfileTab(
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         var fullName by remember(user) { mutableStateOf(user.fullName) }
         var phone by remember(user) { mutableStateOf(user.phone) }
-        var specialty by remember(user) { mutableStateOf(user.specialty) }
+        var selectedRoles by remember(user) { mutableStateOf(user.resolvedSpecialties()) }
+        var customRoleInput by remember { mutableStateOf("") }
+
+        val allRoleChips = remember(selectedRoles) {
+            (StudioPresets.staffSpecialties.filter { it != "Studio Owner" } + selectedRoles).distinct()
+        }
 
         val fieldColors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = StudioTheme.colors.accentRed,
             unfocusedBorderColor = StudioTheme.colors.hairline,
-            focusedLabelColor = StudioTheme.colors.accentRed
+            focusedLabelColor = StudioTheme.colors.accentGlow
         )
 
         ModalBottomSheet(
@@ -806,7 +1370,7 @@ private fun StaffProfileTab(
                     .padding(bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Edit Profile", style = MaterialTheme.typography.headlineMedium)
+                Text("Edit Profile & Roles", style = MaterialTheme.typography.headlineMedium)
                 OutlinedTextField(
                     value = fullName,
                     onValueChange = { fullName = it },
@@ -823,25 +1387,84 @@ private fun StaffProfileTab(
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("Primary Role", style = MaterialTheme.typography.titleSmall)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Your Studio Roles (Multi-Select)", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "${selectedRoles.size} selected",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StudioTheme.colors.accentGlow
+                    )
+                }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    StudioPresets.staffSpecialties.filter { it != "Studio Owner" }.forEach { spec ->
+                    allRoleChips.forEach { spec ->
+                        val isSelected = selectedRoles.any { it.equals(spec, ignoreCase = true) }
                         YoutubeFilterPill(
                             label = spec,
-                            selected = specialty == spec,
-                            onClick = { specialty = spec }
+                            selected = isSelected,
+                            onClick = {
+                                selectedRoles = if (isSelected) {
+                                    if (selectedRoles.size > 1) {
+                                        selectedRoles.filterNot { it.equals(spec, ignoreCase = true) }
+                                    } else selectedRoles
+                                } else {
+                                    (selectedRoles + spec).distinct().take(12)
+                                }
+                            }
                         )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = customRoleInput,
+                        onValueChange = { customRoleInput = it },
+                        label = { Text("Add custom role (optional)") },
+                        singleLine = true,
+                        colors = fieldColors,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = {
+                            val trimmed = customRoleInput.trim()
+                            if (trimmed.length >= 2) {
+                                if (selectedRoles.none { it.equals(trimmed, ignoreCase = true) }) {
+                                    selectedRoles = (selectedRoles + trimmed).take(12)
+                                }
+                                customRoleInput = ""
+                            }
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(StudioTheme.colors.accentSoft)
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = "Add role", tint = StudioTheme.colors.accentGlow)
                     }
                 }
                 Button(
                     onClick = {
-                        onUpdateProfile(fullName, phone, specialty) {
+                        val finalRoles = buildList {
+                            addAll(selectedRoles)
+                            val pending = customRoleInput.trim()
+                            if (pending.length >= 2 && none { it.equals(pending, ignoreCase = true) }) {
+                                add(pending)
+                            }
+                        }.distinct().take(12)
+                        onUpdateProfile(fullName, phone, finalRoles) {
                             showEditSheet = false
                         }
                     },
+                    enabled = !busy && selectedRoles.isNotEmpty(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = StudioTheme.colors.accentRed,
                         contentColor = Color.White
@@ -849,6 +1472,7 @@ private fun StaffProfileTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
+                        .testTag("save_staff_profile_button")
                 ) {
                     Text("Save Changes", style = MaterialTheme.typography.labelLarge)
                 }

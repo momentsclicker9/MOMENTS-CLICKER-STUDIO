@@ -50,13 +50,25 @@ enum class AckStatus(val label: String) {
     }
 }
 
+enum class PaymentStatus(val label: String) {
+    PENDING("Pending"),
+    PAID("Paid");
+
+    companion object {
+        fun fromRaw(raw: String?): PaymentStatus =
+            entries.firstOrNull { it.name == raw } ?: PAID
+    }
+}
+
 enum class NotificationType(val label: String) {
     SHIFT_ASSIGNED("Shift Assigned"),
     SHIFT_UPDATED("Shift Updated"),
     SHIFT_CANCELLED("Shift Removed"),
     NEW_STAFF_SIGNUP("New Staff Request"),
     SHIFT_CONFIRMED("Shift Confirmed"),
-    ACCOUNT_APPROVED("Account Approved");
+    ACCOUNT_APPROVED("Account Approved"),
+    DIRECT_MESSAGE("Direct Message"),
+    PAYMENT_RECEIVED("Payment Received");
 
     companion object {
         fun fromRaw(raw: String?): NotificationType =
@@ -73,6 +85,8 @@ object StudioPresets {
         "Light Man",
         "Traditional Video",
         "Traditional Photo",
+        "Gimbal Operator",
+        "Second Shooter",
         "Editor",
         "Studio Owner"
     )
@@ -111,6 +125,9 @@ data class StudioUser(
     val phone: String = "",
     val role: String = UserRole.STAFF.name,
     val specialty: String = "",
+    val specialties: List<String> = emptyList(),
+    val upiId: String = "",
+    val upiQrBase64: String = "",
     val status: String = UserStatus.PENDING.name,
     val fcmToken: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -118,6 +135,22 @@ data class StudioUser(
 ) {
     fun roleEnum(): UserRole = UserRole.fromRaw(role)
     fun statusEnum(): UserStatus = UserStatus.fromRaw(status)
+
+    fun resolvedSpecialties(): List<String> {
+        val cleaned = specialties.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleaned.isNotEmpty()) return cleaned
+        return specialty.split(",", "•")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
+
+    fun rolesSummary(): String {
+        val list = resolvedSpecialties()
+        return if (list.isNotEmpty()) list.joinToString(" • ") else specialty
+    }
+
+    fun hasPaymentDetails(): Boolean = upiId.isNotBlank() || upiQrBase64.isNotBlank()
 }
 
 @Keep
@@ -185,6 +218,7 @@ data class StaffAssignment(
     val staffUsername: String = "",
     val staffPhone: String = "",
     val dutyRole: String = "",
+    val dutyRoles: List<String> = emptyList(),
     val reportingTime: String = "",
     val eventDate: String = "",
     val startTime: String = "",
@@ -201,6 +235,20 @@ data class StaffAssignment(
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun ackStatusEnum(): AckStatus = AckStatus.fromRaw(ackStatus)
+
+    fun resolvedDutyRoles(): List<String> {
+        val cleaned = dutyRoles.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleaned.isNotEmpty()) return cleaned
+        return dutyRole.split("•", ",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
+
+    fun dutyRolesDisplay(): String {
+        val list = resolvedDutyRoles()
+        return if (list.isNotEmpty()) list.joinToString(" • ") else dutyRole
+    }
 }
 
 @Keep
@@ -223,11 +271,53 @@ data class StudioNotification(
     fun unread(): Boolean = readStatus != "READ"
 }
 
+@Keep
+@IgnoreExtraProperties
+data class StudioMessage(
+    @DocumentId val id: String = "",
+    val staffUid: String = "",
+    val staffName: String = "",
+    val senderUid: String = "",
+    val senderName: String = "",
+    val senderRole: String = UserRole.ADMIN.name,
+    val body: String = "",
+    val readStatus: String = "UNREAD",
+    @ServerTimestamp val createdAt: Timestamp? = null
+) {
+    fun senderRoleEnum(): UserRole = UserRole.fromRaw(senderRole)
+    fun unread(): Boolean = readStatus != "READ"
+}
+
+@Keep
+@IgnoreExtraProperties
+data class StaffPayment(
+    @DocumentId val id: String = "",
+    val staffUid: String = "",
+    val staffName: String = "",
+    val staffUpiId: String = "",
+    val amountInr: Double = 0.0,
+    val shootTitle: String = "",
+    val note: String = "",
+    val referenceId: String = "",
+    val status: String = PaymentStatus.PAID.name,
+    val paidByUid: String = "",
+    val paidByName: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun statusEnum(): PaymentStatus = PaymentStatus.fromRaw(status)
+}
+
 data class CrewAssignmentDraft(
     val staff: StudioUser,
-    val dutyRole: String,
+    val dutyRoles: List<String>,
     val reportingTime: String = "09:00 AM"
-)
+) {
+    fun dutyRoleSummary(): String =
+        dutyRoles.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" • ")
+
+    fun rolesSummary(): String = dutyRoleSummary()
+}
 
 data class EventDraft(
     val eventName: String = "",

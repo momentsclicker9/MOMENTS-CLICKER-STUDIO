@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
@@ -31,7 +32,9 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,7 +63,10 @@ import androidx.compose.ui.unit.dp
 import com.example.data.AckStatus
 import com.example.data.AppThemeMode
 import com.example.data.ExternalIntents
+import com.example.data.PaymentStatus
 import com.example.data.StaffAssignment
+import com.example.data.StaffPayment
+import com.example.data.StudioMessage
 import com.example.data.StudioPresets
 import com.example.data.StudioUser
 import com.example.data.UiState
@@ -79,13 +85,17 @@ fun AdminTeamTab(
     currentAdmin: StudioUser,
     usersState: UiState<List<StudioUser>>,
     assignments: List<StaffAssignment>,
+    messages: List<StudioMessage>,
+    payments: List<StaffPayment>,
     themeMode: AppThemeMode,
     busy: Boolean,
     onApproveStaff: (StudioUser) -> Unit,
     onRejectPendingStaff: (StudioUser) -> Unit,
     onToggleDisableStaff: (StudioUser) -> Unit,
-    onUpdateSpecialty: (StudioUser, String) -> Unit,
+    onUpdateSpecialties: (StudioUser, List<String>) -> Unit,
     onPromoteToAdmin: (StudioUser) -> Unit,
+    onOpenMessageStaff: (StudioUser) -> Unit,
+    onOpenPayStaff: (StudioUser) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -97,6 +107,16 @@ fun AdminTeamTab(
     val approvedUsers = remember(users) { users.filter { it.statusEnum() == UserStatus.APPROVED } }
     val disabledUsers = remember(users) { users.filter { it.statusEnum() == UserStatus.DISABLED } }
     val shiftsByStaff = remember(assignments) { assignments.groupBy { it.staffUid } }
+    val unreadMessagesByStaff = remember(messages) {
+        messages.filter { it.unread() && it.senderRole == UserRole.STAFF.name }
+            .groupingBy { it.staffUid }
+            .eachCount()
+    }
+    val totalPaidByStaff = remember(payments) {
+        payments.filter { it.statusEnum() == PaymentStatus.PAID }
+            .groupBy { it.staffUid }
+            .mapValues { (_, list) -> list.sumOf { it.amountInr } }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -106,11 +126,11 @@ fun AdminTeamTab(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Team", style = MaterialTheme.typography.headlineLarge)
+            Text("Team & Payouts", style = MaterialTheme.typography.headlineLarge)
             StatusPill(
                 text = "${approvedUsers.size} ACTIVE CREW",
-                containerColor = StudioTheme.colors.chipFill,
-                contentColor = MaterialTheme.colorScheme.onBackground
+                containerColor = StudioTheme.colors.accentSoft,
+                contentColor = StudioTheme.colors.accentGlow
             )
         }
         HorizontalDivider(color = StudioTheme.colors.hairline)
@@ -134,7 +154,6 @@ fun AdminTeamTab(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    // Pending Approvals section at top
                     if (pendingUsers.isNotEmpty()) {
                         item(key = "pending_header") {
                             Row(
@@ -145,7 +164,7 @@ fun AdminTeamTab(
                                 StatusPill(
                                     text = pendingUsers.size.toString(),
                                     containerColor = StudioTheme.colors.accentSoft,
-                                    contentColor = StudioTheme.colors.accentRed
+                                    contentColor = StudioTheme.colors.accentGlow
                                 )
                             }
                         }
@@ -153,7 +172,7 @@ fun AdminTeamTab(
                         items(pendingUsers, key = { "pending_${it.uid}" }) { member ->
                             HairlineCard(
                                 backgroundColor = StudioTheme.colors.cardFill,
-                                borderColor = StudioTheme.colors.accentRed.copy(alpha = 0.35f),
+                                borderColor = StudioTheme.colors.accentRed.copy(alpha = 0.4f),
                                 modifier = Modifier.testTag("pending_staff_card_${member.uid}")
                             ) {
                                 Column(
@@ -168,12 +187,12 @@ fun AdminTeamTab(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(member.fullName, style = MaterialTheme.typography.titleMedium)
                                             Text(
-                                                text = "@${member.username} • ${member.specialty}",
+                                                text = member.rolesSummary(),
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = StudioTheme.colors.secondaryText
+                                                color = StudioTheme.colors.accentGlow
                                             )
                                             Text(
-                                                text = member.phone,
+                                                text = listOf(member.phone, member.email).filter { it.isNotBlank() }.joinToString(" • "),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = StudioTheme.colors.secondaryText
                                             )
@@ -181,7 +200,7 @@ fun AdminTeamTab(
                                         StatusPill(
                                             text = "PENDING",
                                             containerColor = StudioTheme.colors.accentSoft,
-                                            contentColor = StudioTheme.colors.accentRed
+                                            contentColor = StudioTheme.colors.accentGlow
                                         )
                                     }
 
@@ -193,7 +212,7 @@ fun AdminTeamTab(
                                                 containerColor = StudioTheme.colors.success,
                                                 contentColor = Color.White
                                             ),
-                                            shape = RoundedCornerShape(8.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(44.dp)
@@ -206,9 +225,9 @@ fun AdminTeamTab(
                                         OutlinedButton(
                                             onClick = { onRejectPendingStaff(member) },
                                             enabled = !busy,
-                                            border = BorderStroke(1.dp, StudioTheme.colors.accentRed),
-                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = StudioTheme.colors.accentRed),
-                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, StudioTheme.colors.danger),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = StudioTheme.colors.danger),
+                                            shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(44.dp)
@@ -224,7 +243,6 @@ fun AdminTeamTab(
                         }
                     }
 
-                    // Approved Crew section
                     item(key = "approved_header") {
                         Text(
                             text = "Approved Crew",
@@ -235,10 +253,17 @@ fun AdminTeamTab(
 
                     items(approvedUsers, key = { "approved_${it.uid}" }) { member ->
                         val shiftCount = shiftsByStaff[member.uid]?.size ?: 0
+                        val unreadReplies = unreadMessagesByStaff[member.uid] ?: 0
+                        val totalPaid = totalPaidByStaff[member.uid] ?: 0.0
                         TeamMemberCard(
                             member = member,
+                            isSelf = member.uid == currentAdmin.uid,
                             shiftCount = shiftCount,
+                            unreadMessageCount = unreadReplies,
+                            totalPaidInr = totalPaid,
                             onClick = { inspectingMember = member },
+                            onMessageClick = { onOpenMessageStaff(member) },
+                            onPayClick = { onOpenPayStaff(member) },
                             onCallClick = { ExternalIntents.dialPhone(context, member.phone) },
                             onWhatsAppClick = { ExternalIntents.openWhatsApp(context, member.phone) }
                         )
@@ -256,15 +281,19 @@ fun AdminTeamTab(
                         items(disabledUsers, key = { "disabled_${it.uid}" }) { member ->
                             TeamMemberCard(
                                 member = member,
+                                isSelf = false,
                                 shiftCount = shiftsByStaff[member.uid]?.size ?: 0,
+                                unreadMessageCount = 0,
+                                totalPaidInr = totalPaidByStaff[member.uid] ?: 0.0,
                                 onClick = { inspectingMember = member },
+                                onMessageClick = { onOpenMessageStaff(member) },
+                                onPayClick = { onOpenPayStaff(member) },
                                 onCallClick = { ExternalIntents.dialPhone(context, member.phone) },
                                 onWhatsAppClick = { ExternalIntents.openWhatsApp(context, member.phone) }
                             )
                         }
                     }
 
-                    // Studio Preferences & Owner Session Card
                     item(key = "admin_settings_section") {
                         HorizontalDivider(
                             color = StudioTheme.colors.hairline,
@@ -282,7 +311,7 @@ fun AdminTeamTab(
                                     Icon(
                                         imageVector = Icons.Filled.DarkMode,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onBackground,
+                                        tint = StudioTheme.colors.accentGlow,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Text("Appearance", style = MaterialTheme.typography.titleMedium)
@@ -311,7 +340,7 @@ fun AdminTeamTab(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(currentAdmin.fullName, style = MaterialTheme.typography.titleSmall)
                                         Text(
-                                            text = "@${currentAdmin.username} • ${currentAdmin.email}",
+                                            text = currentAdmin.email,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = StudioTheme.colors.secondaryText
                                         )
@@ -350,7 +379,15 @@ fun AdminTeamTab(
             isSelf = liveMember.uid == currentAdmin.uid,
             memberAssignments = shiftsByStaff[liveMember.uid].orEmpty(),
             busy = busy,
-            onUpdateSpecialty = { onUpdateSpecialty(liveMember, it) },
+            onUpdateSpecialties = { onUpdateSpecialties(liveMember, it) },
+            onMessageClick = {
+                inspectingMember = null
+                onOpenMessageStaff(liveMember)
+            },
+            onPayClick = {
+                inspectingMember = null
+                onOpenPayStaff(liveMember)
+            },
             onToggleDisable = { onToggleDisableStaff(liveMember) },
             onPromoteToAdmin = { onPromoteToAdmin(liveMember) },
             onDismiss = { inspectingMember = null }
@@ -361,77 +398,173 @@ fun AdminTeamTab(
 @Composable
 private fun TeamMemberCard(
     member: StudioUser,
+    isSelf: Boolean,
     shiftCount: Int,
+    unreadMessageCount: Int,
+    totalPaidInr: Double,
     onClick: () -> Unit,
+    onMessageClick: () -> Unit,
+    onPayClick: () -> Unit,
     onCallClick: () -> Unit,
     onWhatsAppClick: () -> Unit
 ) {
     val isDisabled = member.statusEnum() == UserStatus.DISABLED
     HairlineCard(
         onClick = onClick,
+        borderColor = if (unreadMessageCount > 0) StudioTheme.colors.accentRed.copy(alpha = 0.55f) else StudioTheme.colors.hairline,
         modifier = Modifier.testTag("team_member_card_${member.uid}")
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(if (isDisabled) StudioTheme.colors.accentSoft else StudioTheme.colors.chipFill),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = member.fullName.firstOrNull()?.uppercase() ?: "M",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (isDisabled) StudioTheme.colors.accentRed else MaterialTheme.colorScheme.onBackground
-                )
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(if (isDisabled) StudioTheme.colors.dangerSoft else StudioTheme.colors.accentSoft),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(member.fullName, style = MaterialTheme.typography.titleMedium)
-                    if (member.roleEnum() == UserRole.ADMIN) {
-                        StatusPill(
-                            text = "ADMIN",
-                            containerColor = StudioTheme.colors.successSoft,
-                            contentColor = StudioTheme.colors.success
+                    Text(
+                        text = member.fullName.firstOrNull()?.uppercase() ?: "M",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (isDisabled) StudioTheme.colors.danger else StudioTheme.colors.accentGlow
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(member.fullName, style = MaterialTheme.typography.titleMedium)
+                        if (member.roleEnum() == UserRole.ADMIN) {
+                            StatusPill(
+                                text = "ADMIN",
+                                containerColor = StudioTheme.colors.successSoft,
+                                contentColor = StudioTheme.colors.success
+                            )
+                        } else if (isDisabled) {
+                            StatusPill(
+                                text = "DISABLED",
+                                containerColor = StudioTheme.colors.dangerSoft,
+                                contentColor = StudioTheme.colors.danger
+                            )
+                        }
+                        if (unreadMessageCount > 0) {
+                            StatusPill(
+                                text = "$unreadMessageCount NEW",
+                                containerColor = StudioTheme.colors.accentRed,
+                                contentColor = Color.White
+                            )
+                        }
+                    }
+                    Text(
+                        text = member.rolesSummary(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StudioTheme.colors.accentGlow
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "$shiftCount shoot${if (shiftCount == 1) "" else "s"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StudioTheme.colors.secondaryText
                         )
-                    } else if (isDisabled) {
-                        StatusPill(
-                            text = "DISABLED",
-                            containerColor = StudioTheme.colors.accentSoft,
-                            contentColor = StudioTheme.colors.accentRed
-                        )
+                        if (totalPaidInr > 0.0) {
+                            Text(
+                                text = "Paid ₹${totalPaidInr.toInt()}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = StudioTheme.colors.success
+                            )
+                        }
+                        if (member.hasPaymentDetails()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.QrCode2,
+                                    contentDescription = "UPI ready",
+                                    tint = StudioTheme.colors.accentGlow,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "UPI Ready",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = StudioTheme.colors.accentGlow
+                                )
+                            }
+                        }
                     }
                 }
-                Text(
-                    text = "@${member.username} • ${member.specialty}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = StudioTheme.colors.secondaryText
-                )
-                Text(
-                    text = "$shiftCount assigned shoot${if (shiftCount == 1) "" else "s"}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = StudioTheme.colors.accentRed
-                )
             }
 
-            IconButton(onClick = onCallClick) {
-                Icon(Icons.Filled.Call, contentDescription = "Call ${member.fullName}")
-            }
-            IconButton(onClick = onWhatsAppClick) {
-                Icon(Icons.Filled.Chat, contentDescription = "WhatsApp ${member.fullName}", tint = StudioTheme.colors.success)
+            if (!isSelf) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = onMessageClick,
+                        border = BorderStroke(1.dp, StudioTheme.colors.accentRed.copy(alpha = 0.55f)),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .testTag("message_staff_${member.uid}")
+                    ) {
+                        Icon(
+                            Icons.Filled.Forum,
+                            contentDescription = null,
+                            tint = StudioTheme.colors.accentGlow,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text("Message", style = MaterialTheme.typography.labelMedium, color = StudioTheme.colors.accentGlow)
+                    }
+                    Button(
+                        onClick = onPayClick,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = StudioTheme.colors.accentRed,
+                            contentColor = Color.White
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .testTag("pay_staff_${member.uid}")
+                    ) {
+                        Icon(
+                            Icons.Filled.AccountBalanceWallet,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text("Pay", style = MaterialTheme.typography.labelMedium)
+                    }
+                    IconButton(onClick = onCallClick, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Filled.Call, contentDescription = "Call ${member.fullName}", modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = onWhatsAppClick, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Filled.Chat, contentDescription = "WhatsApp ${member.fullName}", tint = StudioTheme.colors.success, modifier = Modifier.size(18.dp))
+                    }
+                }
             }
         }
     }
@@ -444,13 +577,21 @@ private fun TeamMemberDetailSheet(
     isSelf: Boolean,
     memberAssignments: List<StaffAssignment>,
     busy: Boolean,
-    onUpdateSpecialty: (String) -> Unit,
+    onUpdateSpecialties: (List<String>) -> Unit,
+    onMessageClick: () -> Unit,
+    onPayClick: () -> Unit,
     onToggleDisable: () -> Unit,
     onPromoteToAdmin: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedDate by remember { mutableStateOf<String?>(null) }
+    var selectedRoles by remember(member.uid, member.specialties, member.specialty) {
+        mutableStateOf(member.resolvedSpecialties())
+    }
+    val allRoleChips = remember(selectedRoles) {
+        (StudioPresets.staffSpecialties + selectedRoles).distinct()
+    }
     val markedDates = remember(memberAssignments) { memberAssignments.map { it.eventDate }.toSet() }
     val visibleShifts = remember(memberAssignments, selectedDate) {
         if (selectedDate == null) memberAssignments
@@ -478,7 +619,7 @@ private fun TeamMemberDetailSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(member.fullName, style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        text = "@${member.username} • ${member.phone}",
+                        text = listOf(member.phone, member.email).filter { it.isNotBlank() }.joinToString(" • "),
                         style = MaterialTheme.typography.bodySmall,
                         color = StudioTheme.colors.secondaryText
                     )
@@ -488,18 +629,71 @@ private fun TeamMemberDetailSheet(
                 }
             }
 
-            // Specialty selector
+            if (!isSelf) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onMessageClick,
+                        border = BorderStroke(1.dp, StudioTheme.colors.accentRed),
+                        modifier = Modifier.weight(1f).height(46.dp)
+                    ) {
+                        Icon(Icons.Filled.Forum, contentDescription = null, tint = StudioTheme.colors.accentGlow, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Direct Message", color = StudioTheme.colors.accentGlow)
+                    }
+                    Button(
+                        onClick = onPayClick,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = StudioTheme.colors.accentRed,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.weight(1f).height(46.dp)
+                    ) {
+                        Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Pay Staff")
+                    }
+                }
+            }
+
+            // Multi-Role Editor
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Primary Specialty", style = MaterialTheme.typography.titleSmall)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Studio Roles (Multi-Select)", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "${selectedRoles.size} active",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StudioTheme.colors.accentGlow
+                    )
+                }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    StudioPresets.staffSpecialties.forEach { spec ->
+                    allRoleChips.forEach { spec ->
+                        val isSelected = selectedRoles.any { it.equals(spec, ignoreCase = true) }
                         YoutubeFilterPill(
                             label = spec,
-                            selected = member.specialty == spec,
-                            onClick = { if (!busy) onUpdateSpecialty(spec) }
+                            selected = isSelected,
+                            onClick = {
+                                if (!busy) {
+                                    val updated = if (isSelected) {
+                                        if (selectedRoles.size > 1) {
+                                            selectedRoles.filterNot { it.equals(spec, ignoreCase = true) }
+                                        } else selectedRoles
+                                    } else {
+                                        (selectedRoles + spec).distinct().take(12)
+                                    }
+                                    selectedRoles = updated
+                                    onUpdateSpecialties(updated)
+                                }
+                            }
                         )
                     }
                 }
@@ -535,17 +729,17 @@ private fun TeamMemberDetailSheet(
                                 Text(
                                     text = StudioDateUtils.formatDisplayDate(shift.eventDate),
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = StudioTheme.colors.accentRed
+                                    color = StudioTheme.colors.accentGlow
                                 )
                                 StatusPill(
                                     text = if (confirmed) "CONFIRMED" else "PENDING",
                                     containerColor = if (confirmed) StudioTheme.colors.successSoft else StudioTheme.colors.accentSoft,
-                                    contentColor = if (confirmed) StudioTheme.colors.success else StudioTheme.colors.accentRed
+                                    contentColor = if (confirmed) StudioTheme.colors.success else StudioTheme.colors.accentGlow
                                 )
                             }
                             Text("${shift.eventName} • ${shift.clientName}", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "${shift.dutyRole} • Report ${shift.reportingTime} • ${shift.venueName}",
+                                text = "${shift.dutyRolesDisplay()} • Report ${shift.reportingTime} • ${shift.venueName}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = StudioTheme.colors.secondaryText
                             )
@@ -573,9 +767,9 @@ private fun TeamMemberDetailSheet(
                 OutlinedButton(
                     onClick = onToggleDisable,
                     enabled = !busy,
-                    border = BorderStroke(1.dp, if (isDisabled) StudioTheme.colors.success else StudioTheme.colors.accentRed),
+                    border = BorderStroke(1.dp, if (isDisabled) StudioTheme.colors.success else StudioTheme.colors.danger),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = if (isDisabled) StudioTheme.colors.success else StudioTheme.colors.accentRed
+                        contentColor = if (isDisabled) StudioTheme.colors.success else StudioTheme.colors.danger
                     ),
                     modifier = Modifier
                         .fillMaxWidth()

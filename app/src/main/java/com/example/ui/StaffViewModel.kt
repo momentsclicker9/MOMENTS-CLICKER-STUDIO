@@ -4,13 +4,17 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.StaffAssignment
+import com.example.data.StaffPayment
+import com.example.data.StudioMessage
 import com.example.data.StudioNotification
 import com.example.data.StudioRepository
 import com.example.data.StudioUser
 import com.example.data.UiState
+import com.example.data.UserRole
 import com.example.data.extractFirestoreRootError
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,43 +30,22 @@ class StaffViewModel(
 ) : ViewModel() {
 
     val assignmentsState: StateFlow<UiState<List<StaffAssignment>>> =
-        repository.observeStaffAssignments(staffUser.uid)
-            .map<List<StaffAssignment>, UiState<List<StaffAssignment>>> { UiState.Success(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val root = extractFirestoreRootError(error)
-                Log.w(TAG, "Error observing staff assignments", root)
-                emit(UiState.Error(root.message ?: "Failed to load your assigned shifts"))
-            }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                initialValue = UiState.Loading
-            )
+        repository.observeStaffAssignments(staffUser.uid).asUiState("your assigned shifts")
 
     val notificationsState: StateFlow<UiState<List<StudioNotification>>> =
-        repository.observeStaffNotifications(staffUser.uid)
-            .map<List<StudioNotification>, UiState<List<StudioNotification>>> { UiState.Success(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val root = extractFirestoreRootError(error)
-                Log.w(TAG, "Error observing staff notifications", root)
-                emit(UiState.Error(root.message ?: "Failed to load notifications"))
-            }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                initialValue = UiState.Loading
-            )
+        repository.observeStaffNotifications(staffUser.uid).asUiState("notifications")
+
+    val messagesState: StateFlow<UiState<List<StudioMessage>>> =
+        repository.observeStaffMessages(staffUser.uid).asUiState("messages")
+
+    val paymentsState: StateFlow<UiState<List<StaffPayment>>> =
+        repository.observeStaffPayments(staffUser.uid).asUiState("payments")
 
     private val _confirmingIds = MutableStateFlow<Set<String>>(emptySet())
     val confirmingIds: StateFlow<Set<String>> = _confirmingIds.asStateFlow()
+
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
     private val _feedbackMessage = MutableStateFlow<String?>(null)
     val feedbackMessage: StateFlow<String?> = _feedbackMessage.asStateFlow()
@@ -89,16 +72,76 @@ class StaffViewModel(
         }
     }
 
-    fun updateProfile(fullName: String, phone: String, specialty: String, onSuccess: () -> Unit) {
+    fun updateProfile(
+        fullName: String,
+        phone: String,
+        specialties: List<String>,
+        onSuccess: () -> Unit
+    ) {
         viewModelScope.launch {
-            repository.updateOwnProfile(fullName, phone, specialty)
-                .onSuccess {
-                    _feedbackMessage.value = "Profile updated"
-                    onSuccess()
+            _busy.value = true
+            try {
+                repository.updateOwnProfile(fullName, phone, specialties)
+                    .onSuccess {
+                        _feedbackMessage.value = "Profile & roles updated"
+                        onSuccess()
+                    }
+                    .onFailure {
+                        _feedbackMessage.value = it.message ?: "Unable to update profile"
+                    }
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    fun updatePaymentDetails(
+        upiId: String,
+        upiQrBase64: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                repository.updateOwnPaymentDetails(upiId, upiQrBase64)
+                    .onSuccess {
+                        _feedbackMessage.value = "UPI payment details saved"
+                        onSuccess()
+                    }
+                    .onFailure {
+                        _feedbackMessage.value = it.message ?: "Unable to save UPI details"
+                    }
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    fun sendReplyToAdmin(body: String, onSent: () -> Unit = {}) {
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                repository.sendDirectMessage(
+                    staffUid = staffUser.uid,
+                    staffName = staffUser.fullName,
+                    senderName = staffUser.fullName,
+                    senderRole = UserRole.STAFF,
+                    body = body
+                ).onSuccess {
+                    _feedbackMessage.value = "Message sent to Studio Admin"
+                    onSent()
+                }.onFailure {
+                    _feedbackMessage.value = it.message ?: "Unable to send message"
                 }
-                .onFailure {
-                    _feedbackMessage.value = it.message ?: "Unable to update profile"
-                }
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    fun markMessagesRead(messages: List<StudioMessage>) {
+        viewModelScope.launch {
+            repository.markThreadMessagesRead(messages, UserRole.STAFF)
         }
     }
 
@@ -113,6 +156,38 @@ class StaffViewModel(
             repository.markNotificationRead(id)
         }
     }
+
+    fun deleteNotification(id: String) {
+        viewModelScope.launch {
+            repository.deleteNotification(id)
+                .onFailure { _feedbackMessage.value = it.message ?: "Unable to clear notification" }
+        }
+    }
+
+    fun clearAllNotifications(notifications: List<StudioNotification>) {
+        viewModelScope.launch {
+            repository.clearAllNotifications(notifications)
+                .onSuccess { _feedbackMessage.value = "All notifications cleared" }
+                .onFailure { _feedbackMessage.value = it.message ?: "Unable to clear notifications" }
+        }
+    }
+
+    private fun <T> Flow<T>.asUiState(label: String): StateFlow<UiState<T>> =
+        this.map<T, UiState<T>> { UiState.Success(it) }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val root = extractFirestoreRootError(error)
+                Log.w(TAG, "Error observing $label", root)
+                emit(UiState.Error(root.message ?: "Failed to load $label"))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = UiState.Loading
+            )
 
     private companion object {
         const val TAG = "StaffViewModel"

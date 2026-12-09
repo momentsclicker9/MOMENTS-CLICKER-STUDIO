@@ -1,9 +1,12 @@
 package com.example.data
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import java.util.Locale
 
 object ExternalIntents {
 
@@ -48,6 +51,41 @@ object ExternalIntents {
         launchSafely(context, intent, "No Maps app available")
     }
 
+    fun openUpiPayment(
+        context: Context,
+        upiId: String,
+        payeeName: String,
+        amountInr: Double?,
+        note: String
+    ) {
+        val cleanUpi = upiId.trim()
+        if (cleanUpi.isBlank()) {
+            Toast.makeText(context, "Staff member has not added a UPI ID yet", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val uriBuilder = Uri.Builder()
+            .scheme("upi")
+            .authority("pay")
+            .appendQueryParameter("pa", cleanUpi)
+            .appendQueryParameter("pn", payeeName.trim().ifBlank { "Studio Crew" })
+            .appendQueryParameter("cu", "INR")
+        if (amountInr != null && amountInr > 0.0) {
+            uriBuilder.appendQueryParameter("am", String.format(Locale.US, "%.2f", amountInr))
+        }
+        if (note.isNotBlank()) {
+            uriBuilder.appendQueryParameter("tn", note.trim().take(80))
+        }
+        val intent = Intent(Intent.ACTION_VIEW, uriBuilder.build())
+        launchSafely(context, intent, "No UPI payment app found on this device")
+    }
+
+    fun copyToClipboard(context: Context, label: String, text: String) {
+        if (text.isBlank()) return
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(context, "$label copied", Toast.LENGTH_SHORT).show()
+    }
+
     fun buildBookingConfirmationMessage(booking: Booking, events: List<ShootEvent>): String {
         val datesSummary = if (events.isEmpty()) {
             "Dates to be finalized"
@@ -66,7 +104,7 @@ object ExternalIntents {
         return "New Shoot Assigned — Moments Clicker Studio\n\n" +
             "Event: ${assignment.eventName} (${assignment.clientName})\n" +
             "Date: ${assignment.eventDate}\n" +
-            "Duty Role: ${assignment.dutyRole}\n" +
+            "Duty Role(s): ${assignment.dutyRolesDisplay()}\n" +
             "Reporting Time: ${assignment.reportingTime}\n" +
             "Venue: ${assignment.venueName}$mapsPart\n\n" +
             "Please open Moments Clicker to confirm your shift."

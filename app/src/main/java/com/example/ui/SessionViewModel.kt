@@ -10,8 +10,6 @@ import com.example.data.UserStatus
 import com.example.data.extractFirestoreRootError
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -29,13 +27,6 @@ sealed interface SessionRoute {
     data class AdminHome(val user: StudioUser) : SessionRoute
     data class StaffHome(val user: StudioUser) : SessionRoute
     data class Error(val message: String) : SessionRoute
-}
-
-sealed interface UsernameAvailability {
-    data object Idle : UsernameAvailability
-    data object Checking : UsernameAvailability
-    data object Available : UsernameAvailability
-    data class Unavailable(val reason: String) : UsernameAvailability
 }
 
 class SessionViewModel(
@@ -78,50 +69,11 @@ class SessionViewModel(
             initialValue = SessionRoute.Loading
         )
 
-    private val _usernameAvailability = MutableStateFlow<UsernameAvailability>(UsernameAvailability.Idle)
-    val usernameAvailability: StateFlow<UsernameAvailability> = _usernameAvailability.asStateFlow()
-
     private val _isSubmitting = MutableStateFlow(false)
     val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()
 
     private val _formError = MutableStateFlow<String?>(null)
     val formError: StateFlow<String?> = _formError.asStateFlow()
-
-    private var usernameCheckJob: Job? = null
-
-    fun checkUsernameLive(rawInput: String) {
-        usernameCheckJob?.cancel()
-        val normalized = StudioRepository.normalizeUsername(rawInput)
-        if (normalized.isEmpty()) {
-            _usernameAvailability.value = UsernameAvailability.Idle
-            return
-        }
-        if (!StudioRepository.isValidUsernameFormat(normalized)) {
-            _usernameAvailability.value = UsernameAvailability.Unavailable(
-                "Use 3–30 lowercase letters, numbers, or underscores"
-            )
-            return
-        }
-        _usernameAvailability.value = UsernameAvailability.Checking
-        usernameCheckJob = viewModelScope.launch {
-            delay(350L)
-            val result = repository.isUsernameAvailable(normalized)
-            result.fold(
-                onSuccess = { available ->
-                    _usernameAvailability.value = if (available) {
-                        UsernameAvailability.Available
-                    } else {
-                        UsernameAvailability.Unavailable("@$normalized is already taken")
-                    }
-                },
-                onFailure = { err ->
-                    _usernameAvailability.value = UsernameAvailability.Unavailable(
-                        err.message ?: "Could not check username"
-                    )
-                }
-            )
-        }
-    }
 
     fun clearError() {
         _formError.value = null
@@ -129,9 +81,8 @@ class SessionViewModel(
 
     fun submitOnboarding(
         fullName: String,
-        username: String,
         phone: String,
-        specialty: String,
+        specialties: List<String>,
         asAdmin: Boolean
     ) {
         if (_isSubmitting.value) return
@@ -140,9 +91,8 @@ class SessionViewModel(
         viewModelScope.launch {
             val result = repository.registerUserProfile(
                 fullName = fullName,
-                rawUsername = username,
                 phone = phone,
-                specialty = specialty,
+                specialties = specialties,
                 asAdmin = asAdmin
             )
             _isSubmitting.value = false

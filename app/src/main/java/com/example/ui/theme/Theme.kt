@@ -1,6 +1,5 @@
 package com.example.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -16,6 +15,7 @@ import androidx.compose.ui.unit.dp
 @Immutable
 data class StudioExtendedColors(
     val accentRed: Color,
+    val accentGlow: Color,
     val accentPressed: Color,
     val accentSoft: Color,
     val hairline: Color,
@@ -26,32 +26,37 @@ data class StudioExtendedColors(
     val successSoft: Color,
     val warning: Color,
     val warningSoft: Color,
+    val danger: Color,
+    val dangerSoft: Color,
     val isDark: Boolean
 )
 
 val LocalStudioColors = staticCompositionLocalOf {
     StudioExtendedColors(
-        accentRed = StudioRed,
-        accentPressed = StudioRedPressedLight,
-        accentSoft = StudioRedSoftLight,
-        hairline = LightHairline,
-        chipFill = LightSurfaceVariant,
-        cardFill = LightSurface,
-        secondaryText = LightSecondaryText,
-        success = LightSuccess,
-        successSoft = LightSuccessSoft,
-        warning = LightWarning,
-        warningSoft = LightWarningSoft,
-        isDark = false
+        accentRed = CyberPurple,
+        accentGlow = CyberPurpleBright,
+        accentPressed = CyberPurplePressedDark,
+        accentSoft = CyberPurpleSoftDark,
+        hairline = DarkHairline,
+        chipFill = DarkSurfaceVariant,
+        cardFill = DarkSurface,
+        secondaryText = DarkSecondaryText,
+        success = DarkSuccess,
+        successSoft = DarkSuccessSoft,
+        warning = DarkWarning,
+        warningSoft = DarkWarningSoft,
+        danger = DarkDanger,
+        dangerSoft = DarkDangerSoft,
+        isDark = true
     )
 }
 
 private val StudioLightColorScheme = lightColorScheme(
-    primary = StudioRed,
+    primary = CyberPurpleDeep,
     onPrimary = Color.White,
-    primaryContainer = StudioRedSoftLight,
-    onPrimaryContainer = StudioRedPressedLight,
-    secondary = LightPrimaryText,
+    primaryContainer = CyberPurpleSoftLight,
+    onPrimaryContainer = CyberPurplePressedLight,
+    secondary = CyberPurple,
     onSecondary = Color.White,
     secondaryContainer = LightSurfaceVariant,
     onSecondaryContainer = LightPrimaryText,
@@ -69,16 +74,16 @@ private val StudioLightColorScheme = lightColorScheme(
     surfaceContainerHigh = LightSurfaceVariant,
     outline = LightHairline,
     outlineVariant = LightHairline,
-    error = StudioRed,
+    error = LightDanger,
     onError = Color.White
 )
 
 private val StudioDarkColorScheme = darkColorScheme(
-    primary = StudioRed,
+    primary = CyberPurple,
     onPrimary = Color.White,
-    primaryContainer = StudioRedSoftDark,
-    onPrimaryContainer = Color(0xFFFF8A80),
-    secondary = DarkPrimaryText,
+    primaryContainer = CyberPurpleSoftDark,
+    onPrimaryContainer = CyberPurpleBright,
+    secondary = CyberPurpleBright,
     onSecondary = DarkBackground,
     secondaryContainer = DarkSurfaceVariant,
     onSecondaryContainer = DarkPrimaryText,
@@ -96,29 +101,30 @@ private val StudioDarkColorScheme = darkColorScheme(
     surfaceContainerHigh = DarkSurfaceVariant,
     outline = DarkHairline,
     outlineVariant = DarkHairline,
-    error = StudioRed,
+    error = DarkDanger,
     onError = Color.White
 )
 
 val StudioShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(24.dp)
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(26.dp)
 )
 
 @Composable
 fun MomentsClickerTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) StudioDarkColorScheme else StudioLightColorScheme
     val extendedColors = if (darkTheme) {
         StudioExtendedColors(
-            accentRed = StudioRed,
-            accentPressed = StudioRedPressedDark,
-            accentSoft = StudioRedSoftDark,
+            accentRed = CyberPurple,
+            accentGlow = CyberPurpleBright,
+            accentPressed = CyberPurplePressedDark,
+            accentSoft = CyberPurpleSoftDark,
             hairline = DarkHairline,
             chipFill = DarkSurfaceVariant,
             cardFill = DarkSurface,
@@ -127,13 +133,16 @@ fun MomentsClickerTheme(
             successSoft = DarkSuccessSoft,
             warning = DarkWarning,
             warningSoft = DarkWarningSoft,
+            danger = DarkDanger,
+            dangerSoft = DarkDangerSoft,
             isDark = true
         )
     } else {
         StudioExtendedColors(
-            accentRed = StudioRed,
-            accentPressed = StudioRedPressedLight,
-            accentSoft = StudioRedSoftLight,
+            accentRed = CyberPurpleDeep,
+            accentGlow = CyberPurple,
+            accentPressed = CyberPurplePressedLight,
+            accentSoft = CyberPurpleSoftLight,
             hairline = LightHairline,
             chipFill = LightSurfaceVariant,
             cardFill = LightSurface,
@@ -142,6 +151,8 @@ fun MomentsClickerTheme(
             successSoft = LightSuccessSoft,
             warning = LightWarning,
             warningSoft = LightWarningSoft,
+            danger = LightDanger,
+            dangerSoft = LightDangerSoft,
             isDark = false
         )
     }

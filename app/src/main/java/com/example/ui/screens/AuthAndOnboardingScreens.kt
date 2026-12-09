@@ -32,8 +32,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Person
@@ -43,8 +43,8 @@ import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -62,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -73,9 +74,7 @@ import androidx.credentials.CredentialManager
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
 import com.example.data.StudioPresets
-import com.example.data.StudioRepository
 import com.example.data.StudioUser
-import com.example.ui.UsernameAvailability
 import com.example.ui.components.HairlineCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.StudioWordmark
@@ -87,7 +86,14 @@ fun SplashLoadingScreen(message: String = "Syncing studio workspace…") {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        StudioTheme.colors.accentSoft.copy(alpha = 0.25f),
+                        MaterialTheme.colorScheme.background
+                    )
+                )
+            )
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -98,7 +104,7 @@ fun SplashLoadingScreen(message: String = "Syncing studio workspace…") {
             StudioWordmark(compact = false)
             CircularProgressIndicator(
                 modifier = Modifier.size(28.dp),
-                color = StudioTheme.colors.accentRed,
+                color = StudioTheme.colors.accentGlow,
                 strokeWidth = 2.5.dp
             )
             Text(
@@ -162,7 +168,15 @@ fun AuthSignInScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        StudioTheme.colors.accentSoft.copy(alpha = 0.35f),
+                        MaterialTheme.colorScheme.background,
+                        MaterialTheme.colorScheme.background
+                    )
+                )
+            )
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
@@ -175,14 +189,14 @@ fun AuthSignInScreen(
                 .fillMaxWidth()
                 .widthIn(max = 400.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(28.dp)
+            verticalArrangement = Arrangement.spacedBy(26.dp)
         ) {
             StudioWordmark(compact = false)
 
-            // Minimal segmented Log In / Sign Up switcher
+            // Futuristic purple-trimmed Log In / Sign Up switcher
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = StudioTheme.colors.chipFill,
+                shape = RoundedCornerShape(14.dp),
+                color = StudioTheme.colors.cardFill,
                 border = BorderStroke(1.dp, StudioTheme.colors.hairline),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -199,9 +213,9 @@ fun AuthSignInScreen(
                                 selectedTab = tab
                                 errorMessage = null
                             },
-                            shape = RoundedCornerShape(9.dp),
-                            color = if (active) MaterialTheme.colorScheme.background else Color.Transparent,
-                            border = if (active) BorderStroke(1.dp, StudioTheme.colors.hairline) else null,
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) StudioTheme.colors.accentSoft else Color.Transparent,
+                            border = if (active) BorderStroke(1.dp, StudioTheme.colors.accentRed.copy(alpha = 0.65f)) else null,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
@@ -214,7 +228,7 @@ fun AuthSignInScreen(
                                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
                                     ),
                                     color = if (active) {
-                                        MaterialTheme.colorScheme.onBackground
+                                        StudioTheme.colors.accentGlow
                                     } else {
                                         StudioTheme.colors.secondaryText
                                     }
@@ -225,8 +239,11 @@ fun AuthSignInScreen(
                 }
             }
 
-            // Focused, minimalist auth card
-            HairlineCard(backgroundColor = MaterialTheme.colorScheme.background) {
+            // Focused obsidian glass card
+            HairlineCard(
+                backgroundColor = StudioTheme.colors.cardFill,
+                borderColor = StudioTheme.colors.accentRed.copy(alpha = 0.3f)
+            ) {
                 AnimatedContent(
                     targetState = selectedTab,
                     transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
@@ -244,16 +261,16 @@ fun AuthSignInScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = if (tab == AuthTab.LOGIN) "Welcome back" else "Staff Sign Up",
+                                text = if (tab == AuthTab.LOGIN) "Welcome back" else "Crew Sign Up",
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.onBackground,
                                 textAlign = TextAlign.Center
                             )
                             Text(
                                 text = if (tab == AuthTab.LOGIN) {
-                                    "Sign in to access your studio schedule and bookings."
+                                    "Sign in to access your studio schedule, direct messages, and payouts."
                                 } else {
-                                    "Join Moments Clicker as crew and request Admin approval."
+                                    "Join Moments Clicker, pick your shoot roles, and request Admin approval."
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = StudioTheme.colors.secondaryText,
@@ -263,8 +280,8 @@ fun AuthSignInScreen(
 
                         if (tab == AuthTab.SIGN_UP) {
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = StudioTheme.colors.cardFill,
+                                shape = RoundedCornerShape(12.dp),
+                                color = StudioTheme.colors.chipFill,
                                 border = BorderStroke(1.dp, StudioTheme.colors.hairline),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -273,15 +290,15 @@ fun AuthSignInScreen(
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     MinimalStepRow("1", "Continue with your Google account")
-                                    MinimalStepRow("2", "Pick your @username & primary shoot role")
-                                    MinimalStepRow("3", "Wait for Studio Admin approval")
+                                    MinimalStepRow("2", "Select your shoot roles (multi-role supported)")
+                                    MinimalStepRow("3", "Get approved & receive schedules and UPI payouts")
                                 }
                             }
                         }
 
                         if (errorMessage != null) {
                             Surface(
-                                color = StudioTheme.colors.accentSoft,
+                                color = StudioTheme.colors.dangerSoft,
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -293,13 +310,13 @@ fun AuthSignInScreen(
                                     Icon(
                                         imageVector = Icons.Filled.ErrorOutline,
                                         contentDescription = null,
-                                        tint = StudioTheme.colors.accentRed,
+                                        tint = StudioTheme.colors.danger,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
                                         text = errorMessage ?: "",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = StudioTheme.colors.accentRed
+                                        color = StudioTheme.colors.danger
                                     )
                                 }
                             }
@@ -308,7 +325,7 @@ fun AuthSignInScreen(
                         Button(
                             onClick = triggerGoogleAuth,
                             enabled = !isSigningIn,
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = StudioTheme.colors.accentRed,
                                 contentColor = Color.White
@@ -365,12 +382,12 @@ fun AuthSignInScreen(
                         ) {
                             Text(
                                 text = if (tab == AuthTab.LOGIN) {
-                                    "New staff member? Sign up"
+                                    "New crew member? Sign up"
                                 } else {
                                     "Already registered? Log in"
                                 },
                                 style = MaterialTheme.typography.labelLarge,
-                                color = StudioTheme.colors.secondaryText
+                                color = StudioTheme.colors.accentGlow
                             )
                         }
                     }
@@ -396,7 +413,7 @@ private fun MinimalStepRow(stepNumber: String, label: String) {
             Text(
                 text = stepNumber,
                 style = MaterialTheme.typography.labelSmall,
-                color = StudioTheme.colors.accentRed
+                color = StudioTheme.colors.accentGlow
             )
         }
         Text(
@@ -413,34 +430,34 @@ fun OnboardingRegistrationScreen(
     initialDisplayName: String,
     accountEmail: String,
     canSetupAsAdmin: Boolean,
-    usernameAvailability: UsernameAvailability,
     isSubmitting: Boolean,
     formError: String?,
-    onUsernameChanged: (String) -> Unit,
-    onSubmit: (fullName: String, username: String, phone: String, specialty: String, asAdmin: Boolean) -> Unit,
+    onSubmit: (fullName: String, phone: String, specialties: List<String>, asAdmin: Boolean) -> Unit,
     onSignOut: () -> Unit
 ) {
     var fullName by remember(initialDisplayName) { mutableStateOf(initialDisplayName) }
-    var username by remember {
+    var phone by remember { mutableStateOf("") }
+    var selectedRoles by remember(canSetupAsAdmin) {
         mutableStateOf(
-            StudioRepository.normalizeUsername(
-                initialDisplayName.ifBlank { accountEmail.substringBefore("@") }
-            ).take(20)
+            if (canSetupAsAdmin) listOf("Studio Owner")
+            else listOf(StudioPresets.staffSpecialties.first())
         )
     }
-    var phone by remember { mutableStateOf("") }
-    var specialty by remember {
-        mutableStateOf(if (canSetupAsAdmin) "Studio Owner" else StudioPresets.staffSpecialties.first())
-    }
+    var customRoleInput by remember { mutableStateOf("") }
 
-    LaunchedEffect(username) {
-        if (username.isNotBlank()) onUsernameChanged(username)
+    val availableRoles = remember(canSetupAsAdmin, selectedRoles) {
+        val base = if (canSetupAsAdmin) {
+            StudioPresets.staffSpecialties
+        } else {
+            StudioPresets.staffSpecialties.filter { it != "Studio Owner" }
+        }
+        (base + selectedRoles).distinct()
     }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = StudioTheme.colors.accentRed,
         unfocusedBorderColor = StudioTheme.colors.hairline,
-        focusedLabelColor = StudioTheme.colors.accentRed
+        focusedLabelColor = StudioTheme.colors.accentGlow
     )
 
     Column(
@@ -490,7 +507,7 @@ fun OnboardingRegistrationScreen(
                 StatusPill(
                     text = "NEW CREW REGISTRATION",
                     containerColor = StudioTheme.colors.accentSoft,
-                    contentColor = StudioTheme.colors.accentRed
+                    contentColor = StudioTheme.colors.accentGlow
                 )
             }
 
@@ -504,7 +521,7 @@ fun OnboardingRegistrationScreen(
                 text = if (canSetupAsAdmin) {
                     "Signed in as $accountEmail. Finish your profile to unlock the Studio Admin dashboard."
                 } else {
-                    "Signed in as $accountEmail. Complete your crew details below — the Studio Admin will approve your access."
+                    "Signed in as $accountEmail. Enter your details and pick all roles you handle — you can update them anytime after approval."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = StudioTheme.colors.secondaryText
@@ -523,55 +540,6 @@ fun OnboardingRegistrationScreen(
             )
 
             OutlinedTextField(
-                value = username,
-                onValueChange = { raw ->
-                    val cleaned = StudioRepository.normalizeUsername(raw)
-                    username = cleaned
-                    onUsernameChanged(cleaned)
-                },
-                label = { Text("Unique Username") },
-                prefix = { Text("@") },
-                singleLine = true,
-                colors = fieldColors,
-                supportingText = {
-                    when (usernameAvailability) {
-                        UsernameAvailability.Idle -> Text("3–30 lowercase letters, numbers, or underscores")
-                        UsernameAvailability.Checking -> Text("Checking availability…")
-                        UsernameAvailability.Available -> Text(
-                            "@$username is available",
-                            color = StudioTheme.colors.success
-                        )
-                        is UsernameAvailability.Unavailable -> Text(
-                            usernameAvailability.reason,
-                            color = StudioTheme.colors.accentRed
-                        )
-                    }
-                },
-                trailingIcon = {
-                    when (usernameAvailability) {
-                        UsernameAvailability.Checking -> CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp
-                        )
-                        UsernameAvailability.Available -> Icon(
-                            Icons.Filled.CheckCircle,
-                            contentDescription = "Available",
-                            tint = StudioTheme.colors.success
-                        )
-                        is UsernameAvailability.Unavailable -> Icon(
-                            Icons.Filled.ErrorOutline,
-                            contentDescription = "Unavailable",
-                            tint = StudioTheme.colors.accentRed
-                        )
-                        UsernameAvailability.Idle -> Unit
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("register_username_input")
-            )
-
-            OutlinedTextField(
                 value = phone,
                 onValueChange = { phone = it },
                 label = { Text("Mobile / WhatsApp Number") },
@@ -586,25 +554,85 @@ fun OnboardingRegistrationScreen(
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Your Studio Roles",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = "${selectedRoles.size} selected",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StudioTheme.colors.accentGlow
+                    )
+                }
                 Text(
-                    text = "Primary Role",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onBackground
+                    text = "Tap multiple roles if you work across departments.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StudioTheme.colors.secondaryText
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val options = if (canSetupAsAdmin) {
-                        StudioPresets.staffSpecialties
-                    } else {
-                        StudioPresets.staffSpecialties.filter { it != "Studio Owner" }
-                    }
-                    options.forEach { roleOption ->
+                    availableRoles.forEach { roleOption ->
+                        val isSelected = selectedRoles.any { it.equals(roleOption, ignoreCase = true) }
                         YoutubeFilterPill(
                             label = roleOption,
-                            selected = specialty == roleOption,
-                            onClick = { specialty = roleOption }
+                            selected = isSelected,
+                            onClick = {
+                                selectedRoles = if (isSelected) {
+                                    if (selectedRoles.size > 1) {
+                                        selectedRoles.filterNot { it.equals(roleOption, ignoreCase = true) }
+                                    } else {
+                                        selectedRoles
+                                    }
+                                } else {
+                                    (selectedRoles + roleOption).distinct().take(12)
+                                }
+                            },
+                            modifier = Modifier.testTag("onboarding_role_${roleOption.lowercase().replace(" ", "_")}")
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = customRoleInput,
+                        onValueChange = { customRoleInput = it },
+                        label = { Text("Add custom role (optional)") },
+                        singleLine = true,
+                        colors = fieldColors,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = {
+                            val trimmed = customRoleInput.trim()
+                            if (trimmed.length >= 2) {
+                                if (selectedRoles.none { it.equals(trimmed, ignoreCase = true) }) {
+                                    selectedRoles = (selectedRoles + trimmed).take(12)
+                                }
+                                customRoleInput = ""
+                            }
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(StudioTheme.colors.accentSoft)
+                            .testTag("add_custom_onboarding_role_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = "Add custom role",
+                            tint = StudioTheme.colors.accentGlow
                         )
                     }
                 }
@@ -612,14 +640,14 @@ fun OnboardingRegistrationScreen(
 
             if (formError != null) {
                 Surface(
-                    color = StudioTheme.colors.accentSoft,
+                    color = StudioTheme.colors.dangerSoft,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = formError,
                         style = MaterialTheme.typography.bodySmall,
-                        color = StudioTheme.colors.accentRed,
+                        color = StudioTheme.colors.danger,
                         modifier = Modifier.padding(12.dp)
                     )
                 }
@@ -627,10 +655,10 @@ fun OnboardingRegistrationScreen(
 
             Button(
                 onClick = {
-                    onSubmit(fullName, username, phone, specialty, canSetupAsAdmin)
+                    onSubmit(fullName, phone, selectedRoles, canSetupAsAdmin)
                 },
-                enabled = !isSubmitting && usernameAvailability !is UsernameAvailability.Unavailable,
-                shape = RoundedCornerShape(10.dp),
+                enabled = !isSubmitting && selectedRoles.isNotEmpty(),
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = StudioTheme.colors.accentRed,
                     contentColor = Color.White
@@ -687,7 +715,7 @@ fun PendingApprovalScreen(
                 Icon(
                     imageVector = Icons.Filled.HourglassTop,
                     contentDescription = "Awaiting approval",
-                    tint = StudioTheme.colors.accentRed,
+                    tint = StudioTheme.colors.accentGlow,
                     modifier = Modifier.size(34.dp)
                 )
             }
@@ -700,7 +728,7 @@ fun PendingApprovalScreen(
             )
 
             Text(
-                text = "Your staff account is in the studio review queue. As soon as the Studio Admin approves your access, your assigned shoot dates will appear here automatically.",
+                text = "Your staff account is in the studio review queue. As soon as the Studio Admin approves your access, your assigned shoot dates, messages, and payouts will unlock automatically.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = StudioTheme.colors.secondaryText,
                 textAlign = TextAlign.Center
@@ -720,11 +748,19 @@ fun PendingApprovalScreen(
                         StatusPill(
                             text = "PENDING",
                             containerColor = StudioTheme.colors.accentSoft,
-                            contentColor = StudioTheme.colors.accentRed
+                            contentColor = StudioTheme.colors.accentGlow
                         )
                     }
-                    Text("@${user.username} • ${user.specialty}", style = MaterialTheme.typography.bodySmall, color = StudioTheme.colors.secondaryText)
-                    Text(user.phone, style = MaterialTheme.typography.bodySmall, color = StudioTheme.colors.secondaryText)
+                    Text(
+                        text = user.rolesSummary(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StudioTheme.colors.accentGlow
+                    )
+                    Text(
+                        text = listOf(user.phone, user.email).filter { it.isNotBlank() }.joinToString(" • "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StudioTheme.colors.secondaryText
+                    )
                 }
             }
 
@@ -785,13 +821,13 @@ fun DisabledAccountScreen(
                 modifier = Modifier
                     .size(72.dp)
                     .clip(CircleShape)
-                    .background(StudioTheme.colors.accentSoft),
+                    .background(StudioTheme.colors.dangerSoft),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Filled.Block,
                     contentDescription = "Account disabled",
-                    tint = StudioTheme.colors.accentRed,
+                    tint = StudioTheme.colors.danger,
                     modifier = Modifier.size(34.dp)
                 )
             }
@@ -803,7 +839,7 @@ fun DisabledAccountScreen(
             )
 
             Text(
-                text = "${user.fullName} (@${user.username}), your studio access has been disabled by the Studio Admin. Contact the studio owner if you believe this is a mistake.",
+                text = "${user.fullName}, your studio access has been disabled by the Studio Admin. Contact the studio owner if you believe this is a mistake.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = StudioTheme.colors.secondaryText,
                 textAlign = TextAlign.Center

@@ -73,11 +73,14 @@ service cloud.firestore {
     function isValidStudioUser(data, uid) {
       return data.uid is string && data.uid == uid &&
              data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
-             isValidUsername(data.username) &&
+             data.username is string && data.username.size() <= 30 &&
              data.email is string && data.email.size() <= 254 &&
              data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 20 &&
              data.role in ['ADMIN', 'STAFF'] &&
-             data.specialty is string && data.specialty.size() >= 2 && data.specialty.size() <= 60 &&
+             data.specialty is string && data.specialty.size() >= 2 && data.specialty.size() <= 200 &&
+             (!('specialties' in data) || (data.specialties is list && data.specialties.size() <= 12 && (data.specialties.size() == 0 || data.specialties[0] is string))) &&
+             (!('upiId' in data) || (data.upiId is string && data.upiId.size() <= 100)) &&
+             (!('upiQrBase64' in data) || (data.upiQrBase64 is string && data.upiQrBase64.size() <= 250000)) &&
              data.status in ['PENDING', 'APPROVED', 'DISABLED'] &&
              (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() <= 500)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -130,9 +133,10 @@ service cloud.firestore {
              data.bookingId is string && isValidId(data.bookingId) &&
              data.staffUid is string && isValidId(data.staffUid) &&
              data.staffName is string && data.staffName.size() >= 2 && data.staffName.size() <= 100 &&
-             isValidUsername(data.staffUsername) &&
+             data.staffUsername is string && data.staffUsername.size() <= 30 &&
              data.staffPhone is string && data.staffPhone.size() >= 7 && data.staffPhone.size() <= 20 &&
-             data.dutyRole is string && data.dutyRole.size() >= 2 && data.dutyRole.size() <= 80 &&
+             data.dutyRole is string && data.dutyRole.size() >= 2 && data.dutyRole.size() <= 200 &&
+             (!('dutyRoles' in data) || (data.dutyRoles is list && data.dutyRoles.size() <= 10 && (data.dutyRoles.size() == 0 || data.dutyRoles[0] is string))) &&
              data.reportingTime is string && data.reportingTime.size() >= 1 && data.reportingTime.size() <= 20 &&
              isValidIsoDate(data.eventDate) &&
              data.startTime is string && data.startTime.size() >= 1 && data.startTime.size() <= 20 &&
@@ -155,13 +159,39 @@ service cloud.firestore {
              data.recipientRole in ['ADMIN', 'STAFF'] &&
              data.actorUid is string && isValidId(data.actorUid) &&
              data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100 &&
-             data.type in ['SHIFT_ASSIGNED', 'SHIFT_UPDATED', 'SHIFT_CANCELLED', 'NEW_STAFF_SIGNUP', 'SHIFT_CONFIRMED', 'ACCOUNT_APPROVED'] &&
+             data.type in ['SHIFT_ASSIGNED', 'SHIFT_UPDATED', 'SHIFT_CANCELLED', 'NEW_STAFF_SIGNUP', 'SHIFT_CONFIRMED', 'ACCOUNT_APPROVED', 'DIRECT_MESSAGE', 'PAYMENT_RECEIVED'] &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
              data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
              data.relatedEventId is string && data.relatedEventId.size() <= 128 &&
              data.relatedBookingId is string && data.relatedBookingId.size() <= 128 &&
              data.readStatus in ['UNREAD', 'READ'] &&
              data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidMessage(data) {
+      return data.staffUid is string && isValidId(data.staffUid) &&
+             data.staffName is string && data.staffName.size() >= 1 && data.staffName.size() <= 100 &&
+             data.senderUid is string && isValidId(data.senderUid) &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100 &&
+             data.senderRole in ['ADMIN', 'STAFF'] &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 1000 &&
+             data.readStatus in ['UNREAD', 'READ'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidPayment(data) {
+      return data.staffUid is string && isValidId(data.staffUid) &&
+             data.staffName is string && data.staffName.size() >= 2 && data.staffName.size() <= 100 &&
+             data.staffUpiId is string && data.staffUpiId.size() <= 100 &&
+             data.amountInr is number && data.amountInr > 0 && data.amountInr <= 10000000 &&
+             data.shootTitle is string && data.shootTitle.size() <= 140 &&
+             data.note is string && data.note.size() <= 500 &&
+             data.referenceId is string && data.referenceId.size() <= 100 &&
+             data.status in ['PENDING', 'PAID'] &&
+             data.paidByUid is string && isValidId(data.paidByUid) &&
+             data.paidByName is string && data.paidByName.size() >= 1 && data.paidByName.size() <= 100 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
     // --- COLLECTION RULES ---
@@ -202,7 +232,7 @@ service cloud.firestore {
                        isValidId(uid) &&
                        isValidStudioUser(incoming(), uid) &&
                        incoming().keys().hasAll(['uid', 'fullName', 'username', 'email', 'phone', 'role', 'specialty', 'status', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['uid', 'fullName', 'username', 'email', 'phone', 'role', 'specialty', 'status', 'fcmToken', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'fullName', 'username', 'email', 'phone', 'role', 'specialty', 'specialties', 'upiId', 'upiQrBase64', 'status', 'fcmToken', 'createdAt', 'updatedAt']) &&
                        (
                          (request.auth.uid == uid && incoming().role == 'STAFF' && incoming().status == 'PENDING') ||
                          (isAdmin() && (request.auth.uid == uid || incoming().role in ['ADMIN', 'STAFF']))
@@ -211,17 +241,16 @@ service cloud.firestore {
                        isValidId(uid) &&
                        isValidStudioUser(incoming(), uid) &&
                        incoming().uid == existing().uid &&
-                       incoming().username == existing().username &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         // Admin account control (approve, reject/disable, change specialty/role)
+                         // Admin account control (approve, disable, change specialties/role)
                          (isAdmin() &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'specialty', 'role', 'status', 'fcmToken', 'updatedAt'])) ||
-                         // Self profile update (strictly cannot change role or status)
+                          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'specialty', 'specialties', 'role', 'status', 'fcmToken', 'updatedAt'])) ||
+                         // Self profile & UPI payout update (strictly cannot change role or status)
                          (request.auth.uid == uid &&
                           incoming().role == existing().role &&
                           incoming().status == existing().status &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'specialty', 'fcmToken', 'updatedAt']))
+                          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'specialty', 'specialties', 'upiId', 'upiQrBase64', 'fcmToken', 'updatedAt']))
                        );
       allow delete: if isSignedIn() && isValidId(uid) && isAdmin() && uid != request.auth.uid;
     }
@@ -301,7 +330,7 @@ service cloud.firestore {
                        isValidId(assignmentId) &&
                        isValidAssignment(incoming()) &&
                        incoming().keys().hasAll(['eventId', 'bookingId', 'staffUid', 'staffName', 'staffUsername', 'staffPhone', 'dutyRole', 'reportingTime', 'eventDate', 'startTime', 'endTime', 'eventName', 'clientName', 'venueName', 'mapsUrl', 'notes', 'coCrewNames', 'ackStatus', 'assignedBy', 'assignedAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['eventId', 'bookingId', 'staffUid', 'staffName', 'staffUsername', 'staffPhone', 'dutyRole', 'reportingTime', 'eventDate', 'startTime', 'endTime', 'eventName', 'clientName', 'venueName', 'mapsUrl', 'notes', 'coCrewNames', 'ackStatus', 'assignedBy', 'assignedAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['eventId', 'bookingId', 'staffUid', 'staffName', 'staffUsername', 'staffPhone', 'dutyRole', 'dutyRoles', 'reportingTime', 'eventDate', 'startTime', 'endTime', 'eventName', 'clientName', 'venueName', 'mapsUrl', 'notes', 'coCrewNames', 'ackStatus', 'assignedBy', 'assignedAt', 'updatedAt']) &&
                        incoming().assignedBy == request.auth.uid &&
                        isAdmin() &&
                        existsAfter(/databases/$(database)/documents/events/$(incoming().eventId)) &&
@@ -317,7 +346,7 @@ service cloud.firestore {
                        (
                          // Admin full assignment update
                          (isAdmin() &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['staffName', 'staffUsername', 'staffPhone', 'dutyRole', 'reportingTime', 'eventDate', 'startTime', 'endTime', 'eventName', 'clientName', 'venueName', 'mapsUrl', 'notes', 'coCrewNames', 'ackStatus', 'updatedAt'])) ||
+                          incoming().diff(existing()).affectedKeys().hasOnly(['staffName', 'staffUsername', 'staffPhone', 'dutyRole', 'dutyRoles', 'reportingTime', 'eventDate', 'startTime', 'endTime', 'eventName', 'clientName', 'venueName', 'mapsUrl', 'notes', 'coCrewNames', 'ackStatus', 'updatedAt'])) ||
                          // Approved Staff shift confirmation (one-way PENDING -> CONFIRMED)
                          (existing().staffUid == request.auth.uid &&
                           isApprovedUser() &&
@@ -345,7 +374,7 @@ service cloud.firestore {
                          isAdmin() ||
                          (incoming().recipientRole == 'ADMIN' &&
                           incoming().recipientUid == 'ADMIN_BROADCAST' &&
-                          incoming().type in ['NEW_STAFF_SIGNUP', 'SHIFT_CONFIRMED'])
+                          incoming().type in ['NEW_STAFF_SIGNUP', 'SHIFT_CONFIRMED', 'DIRECT_MESSAGE'])
                        );
       allow update: if isSignedIn() &&
                        isValidId(notificationId) &&
@@ -366,6 +395,68 @@ service cloud.firestore {
       allow delete: if isSignedIn() &&
                        isValidId(notificationId) &&
                        (isAdmin() || (existing().recipientUid == request.auth.uid && isApprovedUser()));
+    }
+
+    match /messages/{messageId} {
+      allow get: if isSignedIn() &&
+                    isValidId(messageId) &&
+                    (isAdmin() || (existing().staffUid == request.auth.uid && isApprovedUser()));
+      allow list: if isSignedIn() &&
+                     (isAdmin() || (resource.data.staffUid == request.auth.uid && isApprovedUser()));
+      allow create: if isSignedIn() &&
+                       isValidId(messageId) &&
+                       isValidMessage(incoming()) &&
+                       incoming().keys().hasAll(['staffUid', 'staffName', 'senderUid', 'senderName', 'senderRole', 'body', 'readStatus', 'createdAt']) &&
+                       incoming().keys().hasOnly(['staffUid', 'staffName', 'senderUid', 'senderName', 'senderRole', 'body', 'readStatus', 'createdAt']) &&
+                       incoming().senderUid == request.auth.uid &&
+                       incoming().readStatus == 'UNREAD' &&
+                       (
+                         (isAdmin() &&
+                          incoming().senderRole == 'ADMIN' &&
+                          exists(/databases/$(database)/documents/users/$(incoming().staffUid))) ||
+                         (isApprovedUser() &&
+                          incoming().senderRole == 'STAFF' &&
+                          incoming().staffUid == request.auth.uid)
+                       );
+      allow update: if isSignedIn() &&
+                       isValidId(messageId) &&
+                       isValidMessage(incoming()) &&
+                       incoming().staffUid == existing().staffUid &&
+                       incoming().senderUid == existing().senderUid &&
+                       incoming().senderRole == existing().senderRole &&
+                       incoming().body == existing().body &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['readStatus']) &&
+                       (
+                         isAdmin() ||
+                         (existing().staffUid == request.auth.uid && isApprovedUser())
+                       );
+      allow delete: if isSignedIn() && isValidId(messageId) && isAdmin();
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isSignedIn() &&
+                    isValidId(paymentId) &&
+                    (isAdmin() || (existing().staffUid == request.auth.uid && isApprovedUser()));
+      allow list: if isSignedIn() &&
+                     (isAdmin() || (resource.data.staffUid == request.auth.uid && isApprovedUser()));
+      allow create: if isSignedIn() &&
+                       isValidId(paymentId) &&
+                       isValidPayment(incoming()) &&
+                       incoming().keys().hasAll(['staffUid', 'staffName', 'staffUpiId', 'amountInr', 'shootTitle', 'note', 'referenceId', 'status', 'paidByUid', 'paidByName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['staffUid', 'staffName', 'staffUpiId', 'amountInr', 'shootTitle', 'note', 'referenceId', 'status', 'paidByUid', 'paidByName', 'createdAt', 'updatedAt']) &&
+                       incoming().paidByUid == request.auth.uid &&
+                       isAdmin() &&
+                       exists(/databases/$(database)/documents/users/$(incoming().staffUid));
+      allow update: if isSignedIn() &&
+                       isValidId(paymentId) &&
+                       isValidPayment(incoming()) &&
+                       incoming().staffUid == existing().staffUid &&
+                       incoming().paidByUid == existing().paidByUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'referenceId', 'note', 'amountInr', 'shootTitle', 'staffUpiId', 'updatedAt']) &&
+                       isAdmin();
+      allow delete: if isSignedIn() && isValidId(paymentId) && isAdmin();
     }
   }
 }

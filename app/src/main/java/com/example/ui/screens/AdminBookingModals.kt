@@ -640,9 +640,9 @@ fun BookingDetailSheet(
                                         style = MaterialTheme.typography.titleSmall
                                     )
                                     Text(
-                                        text = "${assignment.dutyRole} • Report ${assignment.reportingTime}",
+                                        text = "${assignment.dutyRolesDisplay()} • Report ${assignment.reportingTime}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = StudioTheme.colors.accentRed
+                                        color = StudioTheme.colors.accentGlow
                                     )
                                 }
                                 Row(
@@ -858,7 +858,7 @@ fun AssignCrewSheet(
     approvedCrew: List<StudioUser>,
     alreadyAssignedUids: Set<String>,
     busy: Boolean,
-    onAssignRequested: (StudioUser, String, String, String) -> Unit,
+    onAssignRequested: (StudioUser, List<String>, String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -866,18 +866,24 @@ fun AssignCrewSheet(
         approvedCrew.filter { it.uid !in alreadyAssignedUids }
     }
     var selectedStaff by remember(selectableCrew) { mutableStateOf(selectableCrew.firstOrNull()) }
-    var dutyRole by remember(selectableCrew) {
-        val defaultSpec = selectableCrew.firstOrNull()?.specialty?.trim().orEmpty()
-        mutableStateOf(defaultSpec.ifBlank { StudioPresets.dutyRoles.first() })
+    var selectedRoles by remember(selectableCrew) {
+        val defaults = selectableCrew.firstOrNull()?.resolvedSpecialties().orEmpty()
+            .ifEmpty { listOf(StudioPresets.dutyRoles.first()) }
+        mutableStateOf(defaults)
     }
+    var customRoleInput by remember { mutableStateOf("") }
     var reportingTime by remember(event) { mutableStateOf(event.startTime) }
     var notes by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
+    val allRoleChips = remember(selectedRoles) {
+        (StudioPresets.dutyRoles + selectedRoles).distinct()
+    }
+
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = StudioTheme.colors.accentRed,
         unfocusedBorderColor = StudioTheme.colors.hairline,
-        focusedLabelColor = StudioTheme.colors.accentRed
+        focusedLabelColor = StudioTheme.colors.accentGlow
     )
 
     ModalBottomSheet(
@@ -931,12 +937,13 @@ fun AssignCrewSheet(
                 ) {
                     selectableCrew.forEach { member ->
                         YoutubeFilterPill(
-                            label = "${member.fullName} (${member.specialty})",
+                            label = "${member.fullName} (${member.rolesSummary()})",
                             selected = selectedStaff?.uid == member.uid,
                             onClick = {
                                 selectedStaff = member
-                                if (member.specialty.isNotBlank()) {
-                                    dutyRole = member.specialty
+                                val memberRoles = member.resolvedSpecialties()
+                                if (memberRoles.isNotEmpty()) {
+                                    selectedRoles = memberRoles
                                 }
                             }
                         )
@@ -945,30 +952,70 @@ fun AssignCrewSheet(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Select Role for This Shoot", style = MaterialTheme.typography.titleSmall)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Select Roles (Multi-Select)", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "${selectedRoles.size} selected",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StudioTheme.colors.accentGlow
+                    )
+                }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    StudioPresets.dutyRoles.forEach { role ->
+                    allRoleChips.forEach { role ->
+                        val isSelected = selectedRoles.any { it.equals(role, ignoreCase = true) }
                         YoutubeFilterPill(
                             label = role,
-                            selected = dutyRole.equals(role, ignoreCase = true),
-                            onClick = { dutyRole = role },
+                            selected = isSelected,
+                            onClick = {
+                                selectedRoles = if (isSelected) {
+                                    if (selectedRoles.size > 1) {
+                                        selectedRoles.filterNot { it.equals(role, ignoreCase = true) }
+                                    } else selectedRoles
+                                } else {
+                                    (selectedRoles + role).distinct().take(10)
+                                }
+                            },
                             modifier = Modifier.testTag("assign_role_chip_${role.lowercase().replace(" ", "_")}")
                         )
                     }
                 }
-                OutlinedTextField(
-                    value = dutyRole,
-                    onValueChange = { dutyRole = it },
-                    label = { Text("Duty Role (or type custom role)") },
-                    singleLine = true,
-                    colors = fieldColors,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("assign_duty_role_input")
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = customRoleInput,
+                        onValueChange = { customRoleInput = it },
+                        label = { Text("Add custom role (optional)") },
+                        singleLine = true,
+                        colors = fieldColors,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("assign_duty_role_input")
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val trimmed = customRoleInput.trim()
+                            if (trimmed.length >= 2) {
+                                if (selectedRoles.none { it.equals(trimmed, ignoreCase = true) }) {
+                                    selectedRoles = (selectedRoles + trimmed).take(10)
+                                }
+                                customRoleInput = ""
+                            }
+                        },
+                        border = BorderStroke(1.dp, StudioTheme.colors.accentRed)
+                    ) {
+                        Text("+ Add", color = StudioTheme.colors.accentGlow)
+                    }
+                }
             }
 
             OutlinedTextField(
@@ -991,7 +1038,7 @@ fun AssignCrewSheet(
             )
 
             if (error != null) {
-                Text(error ?: "", style = MaterialTheme.typography.bodySmall, color = StudioTheme.colors.accentRed)
+                Text(error ?: "", style = MaterialTheme.typography.bodySmall, color = StudioTheme.colors.danger)
             }
 
             Button(
@@ -1001,12 +1048,19 @@ fun AssignCrewSheet(
                         error = "Choose a crew member."
                         return@Button
                     }
-                    if (dutyRole.trim().length < 2 || reportingTime.trim().isEmpty()) {
-                        error = "Duty role and reporting time are required."
+                    val finalRoles = buildList {
+                        addAll(selectedRoles)
+                        val pendingCustom = customRoleInput.trim()
+                        if (pendingCustom.length >= 2 && none { it.equals(pendingCustom, ignoreCase = true) }) {
+                            add(pendingCustom)
+                        }
+                    }.distinct().take(10)
+                    if (finalRoles.isEmpty() || reportingTime.trim().isEmpty()) {
+                        error = "Select at least one role and enter reporting time."
                         return@Button
                     }
                     error = null
-                    onAssignRequested(chosen, dutyRole, reportingTime, notes)
+                    onAssignRequested(chosen, finalRoles, reportingTime, notes)
                 },
                 enabled = !busy,
                 shape = RoundedCornerShape(10.dp),
@@ -1083,7 +1137,7 @@ fun DoubleBookingConflictSheet(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "Duty: ${existing.dutyRole} • Report: ${existing.reportingTime} • ${existing.venueName}",
+                            text = "Duty: ${existing.dutyRolesDisplay()} • Report: ${existing.reportingTime} • ${existing.venueName}",
                             style = MaterialTheme.typography.bodySmall,
                             color = StudioTheme.colors.secondaryText
                         )
@@ -1141,16 +1195,22 @@ private fun DraftDayCrewSection(
         approvedCrew.filter { it.uid !in assignedUids }
     }
     var selectedStaff by remember(availableCrew) { mutableStateOf(availableCrew.firstOrNull()) }
-    var selectedRole by remember(availableCrew) {
-        val defaultSpec = availableCrew.firstOrNull()?.specialty?.trim().orEmpty()
-        mutableStateOf(defaultSpec.ifBlank { StudioPresets.dutyRoles.first() })
+    var selectedRoles by remember(availableCrew) {
+        val defaults = availableCrew.firstOrNull()?.resolvedSpecialties().orEmpty()
+            .ifEmpty { listOf(StudioPresets.dutyRoles.first()) }
+        mutableStateOf(defaults)
     }
+    var customRoleInput by remember { mutableStateOf("") }
     var reportingTime by remember(draft.startTime) { mutableStateOf(draft.startTime) }
+
+    val allRoleChips = remember(selectedRoles) {
+        (StudioPresets.dutyRoles + selectedRoles).distinct()
+    }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = StudioTheme.colors.accentRed,
         unfocusedBorderColor = StudioTheme.colors.hairline,
-        focusedLabelColor = StudioTheme.colors.accentRed
+        focusedLabelColor = StudioTheme.colors.accentGlow
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1172,13 +1232,13 @@ private fun DraftDayCrewSection(
                     Icon(
                         imageVector = if (pickerExpanded) Icons.Filled.Close else Icons.Filled.PersonAdd,
                         contentDescription = null,
-                        tint = StudioTheme.colors.accentRed,
+                        tint = StudioTheme.colors.accentGlow,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
                         text = if (pickerExpanded) "Hide Picker" else "Assign Staff",
-                        color = StudioTheme.colors.accentRed,
+                        color = StudioTheme.colors.accentGlow,
                         style = MaterialTheme.typography.labelMedium
                     )
                 }
@@ -1192,11 +1252,11 @@ private fun DraftDayCrewSection(
                         it.staffUid == crewDraft.staff.uid && it.eventDate == draft.eventDate
                     }
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.background,
                         border = BorderStroke(
                             1.dp,
-                            if (dayConflicts.isNotEmpty()) StudioTheme.colors.accentRed.copy(alpha = 0.5f)
+                            if (dayConflicts.isNotEmpty()) StudioTheme.colors.danger.copy(alpha = 0.6f)
                             else StudioTheme.colors.hairline
                         ),
                         modifier = Modifier.fillMaxWidth()
@@ -1210,7 +1270,7 @@ private fun DraftDayCrewSection(
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "${crewDraft.staff.fullName} • ${crewDraft.dutyRole}",
+                                    text = "${crewDraft.staff.fullName} • ${crewDraft.rolesSummary()}",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                                 Text(
@@ -1222,7 +1282,7 @@ private fun DraftDayCrewSection(
                                     Text(
                                         text = "Conflict on ${StudioDateUtils.formatDisplayDate(draft.eventDate)}: ${dayConflicts.first().eventName}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = StudioTheme.colors.accentRed
+                                        color = StudioTheme.colors.danger
                                     )
                                 }
                             }
@@ -1250,7 +1310,7 @@ private fun DraftDayCrewSection(
             )
         } else if (pickerExpanded && availableCrew.isNotEmpty()) {
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.background,
                 border = BorderStroke(1.dp, StudioTheme.colors.hairline),
                 modifier = Modifier.fillMaxWidth()
@@ -1273,8 +1333,9 @@ private fun DraftDayCrewSection(
                                 selected = selectedStaff?.uid == member.uid,
                                 onClick = {
                                     selectedStaff = member
-                                    if (member.specialty.isNotBlank()) {
-                                        selectedRole = member.specialty
+                                    val memberRoles = member.resolvedSpecialties()
+                                    if (memberRoles.isNotEmpty()) {
+                                        selectedRoles = memberRoles
                                     }
                                 }
                             )
@@ -1290,32 +1351,52 @@ private fun DraftDayCrewSection(
                         Text(
                             text = "Note: ${selectedStaff?.fullName} is already assigned to ${chosenConflict.eventName} on this date.",
                             style = MaterialTheme.typography.labelSmall,
-                            color = StudioTheme.colors.accentRed
+                            color = StudioTheme.colors.danger
                         )
                     }
 
-                    Text(
-                        text = "Select Shoot Role",
-                        style = MaterialTheme.typography.labelLarge
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Select Shoot Roles (Multi-Select)",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Text(
+                            text = "${selectedRoles.size} selected",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StudioTheme.colors.accentGlow
+                        )
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        StudioPresets.dutyRoles.forEach { role ->
+                        allRoleChips.forEach { role ->
+                            val isSelected = selectedRoles.any { it.equals(role, ignoreCase = true) }
                             YoutubeFilterPill(
                                 label = role,
-                                selected = selectedRole.equals(role, ignoreCase = true),
-                                onClick = { selectedRole = role }
+                                selected = isSelected,
+                                onClick = {
+                                    selectedRoles = if (isSelected) {
+                                        if (selectedRoles.size > 1) {
+                                            selectedRoles.filterNot { it.equals(role, ignoreCase = true) }
+                                        } else selectedRoles
+                                    } else {
+                                        (selectedRoles + role).distinct().take(10)
+                                    }
+                                }
                             )
                         }
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
-                            value = selectedRole,
-                            onValueChange = { selectedRole = it },
-                            label = { Text("Role") },
+                            value = customRoleInput,
+                            onValueChange = { customRoleInput = it },
+                            label = { Text("Custom role (optional)") },
                             singleLine = true,
                             colors = fieldColors,
                             modifier = Modifier.weight(1.3f)
@@ -1333,18 +1414,25 @@ private fun DraftDayCrewSection(
                     Button(
                         onClick = {
                             val staff = selectedStaff ?: return@Button
-                            val cleanRole = selectedRole.trim().ifBlank { StudioPresets.dutyRoles.first() }
+                            val finalRoles = buildList {
+                                addAll(selectedRoles)
+                                val custom = customRoleInput.trim()
+                                if (custom.length >= 2 && none { it.equals(custom, ignoreCase = true) }) {
+                                    add(custom)
+                                }
+                            }.distinct().take(10).ifEmpty { listOf(StudioPresets.dutyRoles.first()) }
                             val cleanTime = reportingTime.trim().ifBlank { draft.startTime }
                             onAddCrew(
                                 CrewAssignmentDraft(
                                     staff = staff,
-                                    dutyRole = cleanRole,
+                                    dutyRoles = finalRoles,
                                     reportingTime = cleanTime
                                 )
                             )
+                            customRoleInput = ""
                         },
                         enabled = selectedStaff != null,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = StudioTheme.colors.accentRed,
                             contentColor = Color.White
@@ -1357,7 +1445,7 @@ private fun DraftDayCrewSection(
                         Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "Add ${selectedStaff?.fullName ?: "Staff"} as ${selectedRole.ifBlank { "Crew" }}",
+                            text = "Add ${selectedStaff?.fullName ?: "Staff"} (${selectedRoles.size} role${if (selectedRoles.size == 1) "" else "s"})",
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
@@ -1372,18 +1460,23 @@ private fun DraftDayCrewSection(
 fun EditAssignmentRoleSheet(
     assignment: StaffAssignment,
     busy: Boolean,
-    onSave: (dutyRole: String, reportingTime: String) -> Unit,
+    onSave: (dutyRoles: List<String>, reportingTime: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var dutyRole by remember(assignment) { mutableStateOf(assignment.dutyRole) }
+    var selectedRoles by remember(assignment) { mutableStateOf(assignment.resolvedDutyRoles()) }
+    var customRoleInput by remember { mutableStateOf("") }
     var reportingTime by remember(assignment) { mutableStateOf(assignment.reportingTime) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    val allRoleChips = remember(selectedRoles) {
+        (StudioPresets.dutyRoles + selectedRoles).distinct()
+    }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = StudioTheme.colors.accentRed,
         unfocusedBorderColor = StudioTheme.colors.hairline,
-        focusedLabelColor = StudioTheme.colors.accentRed
+        focusedLabelColor = StudioTheme.colors.accentGlow
     )
 
     ModalBottomSheet(
@@ -1405,7 +1498,7 @@ fun EditAssignmentRoleSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Change Staff Role", style = MaterialTheme.typography.headlineMedium)
+                    Text("Change Staff Roles", style = MaterialTheme.typography.headlineMedium)
                     Text(
                         text = "${assignment.staffName} • ${assignment.eventName}",
                         style = MaterialTheme.typography.bodySmall,
@@ -1418,29 +1511,69 @@ fun EditAssignmentRoleSheet(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Select Role", style = MaterialTheme.typography.titleSmall)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Select Roles (Multi-Select)", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "${selectedRoles.size} selected",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StudioTheme.colors.accentGlow
+                    )
+                }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    StudioPresets.dutyRoles.forEach { role ->
+                    allRoleChips.forEach { role ->
+                        val isSelected = selectedRoles.any { it.equals(role, ignoreCase = true) }
                         YoutubeFilterPill(
                             label = role,
-                            selected = dutyRole.equals(role, ignoreCase = true),
-                            onClick = { dutyRole = role }
+                            selected = isSelected,
+                            onClick = {
+                                selectedRoles = if (isSelected) {
+                                    if (selectedRoles.size > 1) {
+                                        selectedRoles.filterNot { it.equals(role, ignoreCase = true) }
+                                    } else selectedRoles
+                                } else {
+                                    (selectedRoles + role).distinct().take(10)
+                                }
+                            }
                         )
                     }
                 }
-                OutlinedTextField(
-                    value = dutyRole,
-                    onValueChange = { dutyRole = it },
-                    label = { Text("Duty Role") },
-                    singleLine = true,
-                    colors = fieldColors,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("edit_role_input")
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = customRoleInput,
+                        onValueChange = { customRoleInput = it },
+                        label = { Text("Add custom role") },
+                        singleLine = true,
+                        colors = fieldColors,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("edit_role_input")
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val trimmed = customRoleInput.trim()
+                            if (trimmed.length >= 2) {
+                                if (selectedRoles.none { it.equals(trimmed, ignoreCase = true) }) {
+                                    selectedRoles = (selectedRoles + trimmed).take(10)
+                                }
+                                customRoleInput = ""
+                            }
+                        },
+                        border = BorderStroke(1.dp, StudioTheme.colors.accentRed)
+                    ) {
+                        Text("+ Add", color = StudioTheme.colors.accentGlow)
+                    }
+                }
             }
 
             OutlinedTextField(
@@ -1458,18 +1591,25 @@ fun EditAssignmentRoleSheet(
                 Text(
                     text = error ?: "",
                     style = MaterialTheme.typography.bodySmall,
-                    color = StudioTheme.colors.accentRed
+                    color = StudioTheme.colors.danger
                 )
             }
 
             Button(
                 onClick = {
-                    if (dutyRole.trim().length < 2 || reportingTime.trim().isEmpty()) {
-                        error = "Duty role and reporting time are required."
+                    val finalRoles = buildList {
+                        addAll(selectedRoles)
+                        val custom = customRoleInput.trim()
+                        if (custom.length >= 2 && none { it.equals(custom, ignoreCase = true) }) {
+                            add(custom)
+                        }
+                    }.distinct().take(10)
+                    if (finalRoles.isEmpty() || reportingTime.trim().isEmpty()) {
+                        error = "Select at least one role and enter reporting time."
                         return@Button
                     }
                     error = null
-                    onSave(dutyRole, reportingTime)
+                    onSave(finalRoles, reportingTime)
                 },
                 enabled = !busy,
                 shape = RoundedCornerShape(10.dp),
@@ -1482,9 +1622,10 @@ fun EditAssignmentRoleSheet(
                     .height(52.dp)
                     .testTag("save_updated_role_button")
             ) {
-                Text("Save Role Update", style = MaterialTheme.typography.labelLarge)
+                Text("Save Roles Update", style = MaterialTheme.typography.labelLarge)
             }
         }
     }
 }
+
 

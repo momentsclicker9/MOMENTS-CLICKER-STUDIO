@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val themePrefs = ThemePreferences(applicationContext)
         setContent {
-            val themeMode by themePrefs.themeMode.collectAsStateWithLifecycle(initialValue = AppThemeMode.SYSTEM)
+            val themeMode by themePrefs.themeMode.collectAsStateWithLifecycle(initialValue = AppThemeMode.DARK)
             val coroutineScope = rememberCoroutineScope()
             val darkTheme = when (themeMode) {
                 AppThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -148,7 +148,6 @@ private fun AuthenticatedStudioSession(
     )
 
     val route by sessionViewModel.sessionRoute.collectAsStateWithLifecycle()
-    val usernameAvailability by sessionViewModel.usernameAvailability.collectAsStateWithLifecycle()
     val isSubmitting by sessionViewModel.isSubmitting.collectAsStateWithLifecycle()
     val formError by sessionViewModel.formError.collectAsStateWithLifecycle()
 
@@ -159,12 +158,10 @@ private fun AuthenticatedStudioSession(
             initialDisplayName = displayName,
             accountEmail = email,
             canSetupAsAdmin = state.canSetupAsAdmin,
-            usernameAvailability = usernameAvailability,
             isSubmitting = isSubmitting,
             formError = formError,
-            onUsernameChanged = { sessionViewModel.checkUsernameLive(it) },
-            onSubmit = { fullName, username, phone, specialty, asAdmin ->
-                sessionViewModel.submitOnboarding(fullName, username, phone, specialty, asAdmin)
+            onSubmit = { fullName, phone, specialties, asAdmin ->
+                sessionViewModel.submitOnboarding(fullName, phone, specialties, asAdmin)
             },
             onSignOut = onSignOut
         )

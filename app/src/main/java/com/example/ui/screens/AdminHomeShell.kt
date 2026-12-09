@@ -53,6 +53,7 @@ import com.example.data.ShootEvent
 import com.example.data.StaffAssignment
 import com.example.data.StudioUser
 import com.example.data.UiState
+import com.example.data.UserRole
 import com.example.data.UserStatus
 import com.example.ui.AdminViewModel
 import com.example.ui.components.NotificationsSheet
@@ -84,6 +85,8 @@ fun AdminHomeShell(
     val eventsState by viewModel.eventsState.collectAsStateWithLifecycle()
     val assignmentsState by viewModel.assignmentsState.collectAsStateWithLifecycle()
     val notificationsState by viewModel.notificationsState.collectAsStateWithLifecycle()
+    val messagesState by viewModel.messagesState.collectAsStateWithLifecycle()
+    val paymentsState by viewModel.paymentsState.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val feedback by viewModel.feedbackMessage.collectAsStateWithLifecycle()
     val conflictPrompt by viewModel.conflictPrompt.collectAsStateWithLifecycle()
@@ -94,8 +97,14 @@ fun AdminHomeShell(
     val events = (eventsState as? UiState.Success)?.data.orEmpty()
     val assignments = (assignmentsState as? UiState.Success)?.data.orEmpty()
     val notifications = (notificationsState as? UiState.Success)?.data.orEmpty()
+    val messages = (messagesState as? UiState.Success)?.data.orEmpty()
+    val payments = (paymentsState as? UiState.Success)?.data.orEmpty()
 
     val pendingStaffCount = remember(users) { users.count { it.statusEnum() == UserStatus.PENDING } }
+    val unreadStaffReplies = remember(messages) {
+        messages.count { it.unread() && it.senderRole == UserRole.STAFF.name }
+    }
+    val teamBadgeCount = pendingStaffCount + unreadStaffReplies
     val approvedCrew = remember(users) { users.filter { it.statusEnum() == UserStatus.APPROVED } }
     val unreadNotifications = remember(notifications) { notifications.count { it.unread() } }
     val assignmentsByEvent = remember(assignments) { assignments.groupBy { it.eventId } }
@@ -115,6 +124,9 @@ fun AdminHomeShell(
     var editingEvent by remember { mutableStateOf<ShootEvent?>(null) }
     var assigningEvent by remember { mutableStateOf<ShootEvent?>(null) }
     var editingAssignmentRole by remember { mutableStateOf<StaffAssignment?>(null) }
+
+    var messagingStaffUid by remember { mutableStateOf<String?>(null) }
+    var payingStaffUid by remember { mutableStateOf<String?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(feedback) {
@@ -140,7 +152,7 @@ fun AdminHomeShell(
                     Column {
                         HorizontalDivider(color = StudioTheme.colors.hairline)
                         NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.background,
+                            containerColor = MaterialTheme.colorScheme.surface,
                             tonalElevation = 0.dp
                         ) {
                             AdminTab.entries.forEach { tab ->
@@ -152,15 +164,15 @@ fun AdminHomeShell(
                                         AdminTabIcon(
                                             tab = tab,
                                             selected = selected,
-                                            pendingCount = if (tab == AdminTab.TEAM) pendingStaffCount else 0
+                                            badgeCount = if (tab == AdminTab.TEAM) teamBadgeCount else 0
                                         )
                                     },
                                     label = {
                                         Text(tab.label, style = MaterialTheme.typography.labelSmall)
                                     },
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = StudioTheme.colors.accentRed,
-                                        selectedTextColor = StudioTheme.colors.accentRed,
+                                        selectedIconColor = StudioTheme.colors.accentGlow,
+                                        selectedTextColor = StudioTheme.colors.accentGlow,
                                         unselectedIconColor = StudioTheme.colors.secondaryText,
                                         unselectedTextColor = StudioTheme.colors.secondaryText,
                                         indicatorColor = StudioTheme.colors.accentSoft
@@ -180,7 +192,7 @@ fun AdminHomeShell(
             ) {
                 if (useRail) {
                     NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.background,
+                        containerColor = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.fillMaxHeight()
                     ) {
                         AdminTab.entries.forEach { tab ->
@@ -192,13 +204,13 @@ fun AdminHomeShell(
                                     AdminTabIcon(
                                         tab = tab,
                                         selected = selected,
-                                        pendingCount = if (tab == AdminTab.TEAM) pendingStaffCount else 0
+                                        badgeCount = if (tab == AdminTab.TEAM) teamBadgeCount else 0
                                     )
                                 },
                                 label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = StudioTheme.colors.accentRed,
-                                    selectedTextColor = StudioTheme.colors.accentRed,
+                                    selectedIconColor = StudioTheme.colors.accentGlow,
+                                    selectedTextColor = StudioTheme.colors.accentGlow,
                                     unselectedIconColor = StudioTheme.colors.secondaryText,
                                     unselectedTextColor = StudioTheme.colors.secondaryText,
                                     indicatorColor = StudioTheme.colors.accentSoft
@@ -261,13 +273,17 @@ fun AdminHomeShell(
                             currentAdmin = adminUser,
                             usersState = usersState,
                             assignments = assignments,
+                            messages = messages,
+                            payments = payments,
                             themeMode = themeMode,
                             busy = busy,
                             onApproveStaff = { viewModel.approveStaff(it) },
                             onRejectPendingStaff = { viewModel.rejectPendingStaff(it) },
                             onToggleDisableStaff = { viewModel.toggleStaffDisabled(it) },
-                            onUpdateSpecialty = { member, spec -> viewModel.updateStaffSpecialty(member, spec) },
+                            onUpdateSpecialties = { member, roles -> viewModel.updateStaffSpecialties(member, roles) },
                             onPromoteToAdmin = { viewModel.promoteToAdmin(it) },
+                            onOpenMessageStaff = { messagingStaffUid = it.uid },
+                            onOpenPayStaff = { payingStaffUid = it.uid },
                             onThemeModeChange = onThemeModeChange,
                             onSignOut = onSignOut
                         )
@@ -283,7 +299,9 @@ fun AdminHomeShell(
         NotificationsSheet(
             notifications = notifications,
             onMarkAllRead = { viewModel.markAllNotificationsRead(notifications) },
+            onClearAll = { viewModel.clearAllNotifications(notifications) },
             onMarkSingleRead = { viewModel.markNotificationRead(it) },
+            onDeleteSingle = { viewModel.deleteNotification(it) },
             onDismiss = { showNotificationsSheet = false }
         )
     }
@@ -402,11 +420,11 @@ fun AdminHomeShell(
             approvedCrew = approvedCrew,
             alreadyAssignedUids = alreadyUids,
             busy = busy,
-            onAssignRequested = { staff, dutyRole, reportingTime, notes ->
+            onAssignRequested = { staff, dutyRoles, reportingTime, notes ->
                 viewModel.requestAssignStaff(
                     event = currentAssignEvent,
                     staff = staff,
-                    dutyRole = dutyRole,
+                    dutyRoles = dutyRoles,
                     reportingTime = reportingTime,
                     notes = notes
                 ) {
@@ -436,10 +454,10 @@ fun AdminHomeShell(
         EditAssignmentRoleSheet(
             assignment = currentRoleEdit,
             busy = busy,
-            onSave = { dutyRole, reportingTime ->
-                viewModel.updateAssignmentRole(
+            onSave = { dutyRoles, reportingTime ->
+                viewModel.updateAssignmentRoles(
                     assignment = currentRoleEdit,
-                    dutyRole = dutyRole,
+                    dutyRoles = dutyRoles,
                     reportingTime = reportingTime
                 ) {
                     editingAssignmentRole = null
@@ -448,15 +466,53 @@ fun AdminHomeShell(
             onDismiss = { editingAssignmentRole = null }
         )
     }
+
+    val activeMessageStaff = messagingStaffUid?.let { uid -> users.firstOrNull { it.uid == uid } }
+    if (activeMessageStaff != null) {
+        val threadMessages = remember(messages, activeMessageStaff.uid) {
+            messages.filter { it.staffUid == activeMessageStaff.uid }
+        }
+        DirectMessageThreadSheet(
+            title = activeMessageStaff.fullName,
+            subtitle = "Direct Message • ${activeMessageStaff.rolesSummary()}",
+            viewerRole = UserRole.ADMIN,
+            messages = threadMessages,
+            busy = busy,
+            onMarkRead = { viewModel.markThreadReadForAdmin(threadMessages) },
+            onSendMessage = { body, onSent ->
+                viewModel.sendMessageToStaff(activeMessageStaff, body, onSent)
+            },
+            onDismiss = { messagingStaffUid = null }
+        )
+    }
+
+    val activePayStaff = payingStaffUid?.let { uid -> users.firstOrNull { it.uid == uid } }
+    if (activePayStaff != null) {
+        val staffPayments = remember(payments, activePayStaff.uid) {
+            payments.filter { it.staffUid == activePayStaff.uid }
+        }
+        AdminPayStaffSheet(
+            staff = activePayStaff,
+            staffPayments = staffPayments,
+            busy = busy,
+            onRecordPayment = { amount, shoot, note, ref, status, onDone ->
+                viewModel.recordPayment(activePayStaff, amount, shoot, note, ref, status, onDone)
+            },
+            onMarkPaymentPaid = { payment, ref ->
+                viewModel.markPaymentPaid(payment, ref)
+            },
+            onDismiss = { payingStaffUid = null }
+        )
+    }
 }
 
 @Composable
-private fun AdminTabIcon(tab: AdminTab, selected: Boolean, pendingCount: Int) {
-    if (pendingCount > 0) {
+private fun AdminTabIcon(tab: AdminTab, selected: Boolean, badgeCount: Int) {
+    if (badgeCount > 0) {
         BadgedBox(
             badge = {
                 Badge(containerColor = StudioTheme.colors.accentRed) {
-                    Text(pendingCount.toString())
+                    Text(badgeCount.toString())
                 }
             }
         ) {

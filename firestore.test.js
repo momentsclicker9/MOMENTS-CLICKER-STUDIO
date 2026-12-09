@@ -522,4 +522,141 @@ test("Pending and Disabled staff are blocked from reading studio schedules and a
   await assertFails(disabledDb.collection("assignments").doc("assign_disabled").get());
   await assertFails(pendingDb.collection("clients").get());
   await assertFails(disabledDb.collection("bookings").get());
+  await assertFails(pendingDb.collection("messages").where("staffUid", "==", STAFF_PENDING_UID).get());
+  await assertFails(pendingDb.collection("payments").where("staffUid", "==", STAFF_PENDING_UID).get());
 });
+
+test("Staff multi-role signup without username, UPI profile updates, direct messaging, payments, and clear notifications", async () => {
+  await seedStudioFixture();
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, {
+      email: ADMIN_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+  const rahulDb = testEnv.authenticatedContext(STAFF_APPROVED_UID).firestore();
+  const priyaDb = testEnv.authenticatedContext(STAFF_OTHER_UID).firestore();
+  const ts = pastTimestamp();
+
+  // New staff registers without username + multiple roles
+  const multiUid = "staff_multi_role_09";
+  const multiDb = testEnv.authenticatedContext(multiUid).firestore();
+  await assertSucceeds(
+    multiDb.collection("users").doc(multiUid).set({
+      uid: multiUid,
+      fullName: "Kabir Verma",
+      username: "",
+      email: "kabir@example.com",
+      phone: "+919866666666",
+      role: "STAFF",
+      specialty: "Photographer, Drone Operator, Light Man",
+      specialties: ["Photographer", "Drone Operator", "Light Man"],
+      upiId: "",
+      upiQrBase64: "",
+      status: "PENDING",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Approved staff updates own multi-roles & UPI ID / QR
+  await assertSucceeds(
+    rahulDb.collection("users").doc(STAFF_APPROVED_UID).update({
+      specialty: "Photographer, Candid Photographer, Drone Operator",
+      specialties: ["Photographer", "Candid Photographer", "Drone Operator"],
+      upiId: "rahul@okaxis",
+      upiQrBase64: "iVBORw0KGgoAAAANSUhEUg==",
+      updatedAt: pastTimestamp(1000),
+    })
+  );
+
+  // Admin sends direct message + notification to Rahul
+  await assertSucceeds(
+    adminDb.collection("messages").doc("msg_1").set({
+      staffUid: STAFF_APPROVED_UID,
+      staffName: "Rahul Sen",
+      senderUid: ADMIN_UID,
+      senderName: "Debjit Studio Owner",
+      senderRole: "ADMIN",
+      body: "Please carry the spare drone batteries tomorrow.",
+      readStatus: "UNREAD",
+      createdAt: ts,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("notifications").doc("notif_msg_1").set({
+      recipientUid: STAFF_APPROVED_UID,
+      recipientRole: "STAFF",
+      actorUid: ADMIN_UID,
+      actorName: "Debjit Studio Owner",
+      type: "DIRECT_MESSAGE",
+      title: "Message from Debjit Studio Owner",
+      message: "Please carry the spare drone batteries tomorrow.",
+      relatedEventId: "",
+      relatedBookingId: "",
+      readStatus: "UNREAD",
+      createdAt: ts,
+    })
+  );
+
+  // Rahul reads own messages and replies; Priya is blocked from Rahul's messages
+  await assertSucceeds(
+    rahulDb.collection("messages").where("staffUid", "==", STAFF_APPROVED_UID).get()
+  );
+  await assertFails(priyaDb.collection("messages").doc("msg_1").get());
+  await assertSucceeds(
+    rahulDb.collection("messages").doc("msg_reply_1").set({
+      staffUid: STAFF_APPROVED_UID,
+      staffName: "Rahul Sen",
+      senderUid: STAFF_APPROVED_UID,
+      senderName: "Rahul Sen",
+      senderRole: "STAFF",
+      body: "Sure, packed 3 extra batteries!",
+      readStatus: "UNREAD",
+      createdAt: pastTimestamp(500),
+    })
+  );
+
+  // Rahul clears own notification; Priya cannot delete Rahul's notification
+  await assertFails(priyaDb.collection("notifications").doc("notif_msg_1").delete());
+  await assertSucceeds(rahulDb.collection("notifications").doc("notif_msg_1").delete());
+
+  // Admin creates payment for Rahul; Rahul reads own payments; Staff cannot create or tamper with payments; Priya blocked
+  await assertSucceeds(
+    adminDb.collection("payments").doc("pay_1").set({
+      staffUid: STAFF_APPROVED_UID,
+      staffName: "Rahul Sen",
+      staffUpiId: "rahul@okaxis",
+      amountInr: 4500,
+      shootTitle: "Sen Wedding - Haldi",
+      note: "UPI transfer completed",
+      referenceId: "UTR123456789",
+      status: "PAID",
+      paidByUid: ADMIN_UID,
+      paidByName: "Debjit Studio Owner",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    rahulDb.collection("payments").where("staffUid", "==", STAFF_APPROVED_UID).get()
+  );
+  await assertFails(priyaDb.collection("payments").doc("pay_1").get());
+  await assertFails(
+    rahulDb.collection("payments").doc("pay_fake").set({
+      staffUid: STAFF_APPROVED_UID,
+      staffName: "Rahul Sen",
+      staffUpiId: "rahul@okaxis",
+      amountInr: 99999,
+      shootTitle: "Fake",
+      note: "",
+      referenceId: "",
+      status: "PAID",
+      paidByUid: STAFF_APPROVED_UID,
+      paidByName: "Rahul Sen",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+});
+

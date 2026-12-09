@@ -7,12 +7,16 @@ import com.example.data.Booking
 import com.example.data.BookingStatus
 import com.example.data.Client
 import com.example.data.EventDraft
+import com.example.data.PaymentStatus
 import com.example.data.ShootEvent
 import com.example.data.StaffAssignment
+import com.example.data.StaffPayment
+import com.example.data.StudioMessage
 import com.example.data.StudioNotification
 import com.example.data.StudioRepository
 import com.example.data.StudioUser
 import com.example.data.UiState
+import com.example.data.UserRole
 import com.example.data.UserStatus
 import com.example.data.extractFirestoreRootError
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -30,7 +34,7 @@ import kotlinx.coroutines.launch
 data class ConflictPrompt(
     val event: ShootEvent,
     val staff: StudioUser,
-    val dutyRole: String,
+    val dutyRoles: List<String>,
     val reportingTime: String,
     val notes: String,
     val conflicts: List<StaffAssignment>
@@ -58,6 +62,12 @@ class AdminViewModel(
 
     val notificationsState: StateFlow<UiState<List<StudioNotification>>> =
         repository.observeAdminNotifications().asUiState("notifications")
+
+    val messagesState: StateFlow<UiState<List<StudioMessage>>> =
+        repository.observeAllMessages().asUiState("messages")
+
+    val paymentsState: StateFlow<UiState<List<StaffPayment>>> =
+        repository.observeAllPayments().asUiState("payments")
 
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
@@ -130,19 +140,19 @@ class AdminViewModel(
         }
     }
 
-    fun updateAssignmentRole(
+    fun updateAssignmentRoles(
         assignment: StaffAssignment,
-        dutyRole: String,
+        dutyRoles: List<String>,
         reportingTime: String,
         onSuccess: () -> Unit = {}
     ) {
         runAction {
-            repository.updateAssignmentRole(assignment, dutyRole, reportingTime)
+            repository.updateAssignmentRoles(assignment, dutyRoles, reportingTime)
                 .onSuccess {
-                    _feedbackMessage.value = "${assignment.staffName} updated to $dutyRole"
+                    _feedbackMessage.value = "${assignment.staffName} updated to ${dutyRoles.joinToString(" • ")}"
                     onSuccess()
                 }
-                .onFailure { _feedbackMessage.value = it.message ?: "Failed to update staff role" }
+                .onFailure { _feedbackMessage.value = it.message ?: "Failed to update staff roles" }
         }
     }
 
@@ -187,12 +197,12 @@ class AdminViewModel(
         }
     }
 
-    // --- SHIFT ASSIGNMENTS WITH DOUBLE-BOOKING GUARDRAIL ---
+    // --- SHIFT ASSIGNMENTS WITH MULTI-ROLE & DOUBLE-BOOKING GUARDRAIL ---
 
     fun requestAssignStaff(
         event: ShootEvent,
         staff: StudioUser,
-        dutyRole: String,
+        dutyRoles: List<String>,
         reportingTime: String,
         notes: String,
         onAssigned: () -> Unit
@@ -209,13 +219,13 @@ class AdminViewModel(
                         _conflictPrompt.value = ConflictPrompt(
                             event = event,
                             staff = staff,
-                            dutyRole = dutyRole,
+                            dutyRoles = dutyRoles,
                             reportingTime = reportingTime,
                             notes = notes,
                             conflicts = conflicts
                         )
                     } else {
-                        commitAssignment(event, staff, dutyRole, reportingTime, notes, onAssigned)
+                        commitAssignment(event, staff, dutyRoles, reportingTime, notes, onAssigned)
                     }
                 },
                 onFailure = {
@@ -232,7 +242,7 @@ class AdminViewModel(
             commitAssignment(
                 event = pending.event,
                 staff = pending.staff,
-                dutyRole = pending.dutyRole,
+                dutyRoles = pending.dutyRoles,
                 reportingTime = pending.reportingTime,
                 notes = pending.notes,
                 onAssigned = onAssigned
@@ -243,7 +253,7 @@ class AdminViewModel(
     private suspend fun commitAssignment(
         event: ShootEvent,
         staff: StudioUser,
-        dutyRole: String,
+        dutyRoles: List<String>,
         reportingTime: String,
         notes: String,
         onAssigned: () -> Unit
@@ -251,12 +261,12 @@ class AdminViewModel(
         repository.assignStaffToEvent(
             event = event,
             staff = staff,
-            dutyRole = dutyRole,
+            dutyRoles = dutyRoles,
             reportingTime = reportingTime,
             notes = notes,
             adminName = adminUser.fullName
         ).onSuccess {
-            _feedbackMessage.value = "${staff.fullName} assigned as $dutyRole"
+            _feedbackMessage.value = "${staff.fullName} assigned as ${dutyRoles.joinToString(" • ")}"
             onAssigned()
         }.onFailure {
             _feedbackMessage.value = it.message ?: "Failed to assign crew member"
@@ -271,7 +281,7 @@ class AdminViewModel(
         }
     }
 
-    // --- TEAM APPROVAL & ACCOUNT CONTROLS ---
+    // --- TEAM APPROVAL, MULTI-ROLES, MESSAGES & PAYMENTS ---
 
     fun approveStaff(staff: StudioUser) {
         runAction {
@@ -308,11 +318,11 @@ class AdminViewModel(
         }
     }
 
-    fun updateStaffSpecialty(staff: StudioUser, specialty: String) {
+    fun updateStaffSpecialties(staff: StudioUser, specialties: List<String>) {
         runAction {
-            repository.updateStaffSpecialty(staff.uid, specialty)
-                .onSuccess { _feedbackMessage.value = "Updated ${staff.fullName}'s role" }
-                .onFailure { _feedbackMessage.value = it.message ?: "Failed to update role" }
+            repository.updateStaffSpecialties(staff.uid, specialties)
+                .onSuccess { _feedbackMessage.value = "Updated ${staff.fullName}'s roles" }
+                .onFailure { _feedbackMessage.value = it.message ?: "Failed to update roles" }
         }
     }
 
@@ -324,6 +334,66 @@ class AdminViewModel(
         }
     }
 
+    fun sendMessageToStaff(staff: StudioUser, body: String, onSent: () -> Unit = {}) {
+        runAction {
+            repository.sendDirectMessage(
+                staffUid = staff.uid,
+                staffName = staff.fullName,
+                senderName = adminUser.fullName,
+                senderRole = UserRole.ADMIN,
+                body = body
+            ).onSuccess {
+                _feedbackMessage.value = "Message sent to ${staff.fullName}"
+                onSent()
+            }.onFailure {
+                _feedbackMessage.value = it.message ?: "Failed to send message"
+            }
+        }
+    }
+
+    fun markThreadReadForAdmin(messages: List<StudioMessage>) {
+        viewModelScope.launch {
+            repository.markThreadMessagesRead(messages, UserRole.ADMIN)
+        }
+    }
+
+    fun recordPayment(
+        staff: StudioUser,
+        amountInr: Double,
+        shootTitle: String,
+        note: String,
+        referenceId: String,
+        status: PaymentStatus,
+        onSaved: () -> Unit = {}
+    ) {
+        runAction {
+            repository.recordStaffPayment(
+                staff = staff,
+                amountInr = amountInr,
+                shootTitle = shootTitle,
+                note = note,
+                referenceId = referenceId,
+                status = status,
+                adminName = adminUser.fullName
+            ).onSuccess {
+                _feedbackMessage.value = "Payment ₹${amountInr.toInt()} recorded for ${staff.fullName}"
+                onSaved()
+            }.onFailure {
+                _feedbackMessage.value = it.message ?: "Failed to record payment"
+            }
+        }
+    }
+
+    fun markPaymentPaid(payment: StaffPayment, referenceId: String) {
+        runAction {
+            repository.markPaymentPaid(payment, referenceId, adminUser.fullName)
+                .onSuccess { _feedbackMessage.value = "Marked ₹${payment.amountInr.toInt()} as Paid" }
+                .onFailure { _feedbackMessage.value = it.message ?: "Failed to update payment" }
+        }
+    }
+
+    // --- NOTIFICATIONS ---
+
     fun markAllNotificationsRead(notifications: List<StudioNotification>) {
         viewModelScope.launch {
             repository.markAllNotificationsRead(notifications)
@@ -333,6 +403,21 @@ class AdminViewModel(
     fun markNotificationRead(id: String) {
         viewModelScope.launch {
             repository.markNotificationRead(id)
+        }
+    }
+
+    fun deleteNotification(id: String) {
+        viewModelScope.launch {
+            repository.deleteNotification(id)
+                .onFailure { _feedbackMessage.value = it.message ?: "Unable to clear notification" }
+        }
+    }
+
+    fun clearAllNotifications(notifications: List<StudioNotification>) {
+        viewModelScope.launch {
+            repository.clearAllNotifications(notifications)
+                .onSuccess { _feedbackMessage.value = "All notifications cleared" }
+                .onFailure { _feedbackMessage.value = it.message ?: "Unable to clear notifications" }
         }
     }
 

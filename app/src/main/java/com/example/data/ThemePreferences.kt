@@ -12,13 +12,13 @@ import kotlinx.coroutines.flow.map
 private val Context.themeDataStore: DataStore<Preferences> by preferencesDataStore(name = "studio_theme_prefs")
 
 enum class AppThemeMode(val label: String) {
-    SYSTEM("System"),
+    DARK("Cyber Dark"),
     LIGHT("Light"),
-    DARK("Dark (AMOLED)");
+    SYSTEM("System");
 
     companion object {
         fun fromRaw(raw: String?): AppThemeMode =
-            entries.firstOrNull { it.name == raw } ?: SYSTEM
+            entries.firstOrNull { it.name == raw } ?: DARK
     }
 }
 

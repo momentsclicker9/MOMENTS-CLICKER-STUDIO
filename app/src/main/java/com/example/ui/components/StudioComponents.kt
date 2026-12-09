@@ -27,8 +27,10 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -82,8 +84,15 @@ fun StudioWordmark(
             painter = painterResource(id = R.drawable.ic_moments_logo),
             contentDescription = "Moments Clicker logo",
             modifier = Modifier
-                .size(if (compact) 30.dp else 44.dp)
-                .clip(RoundedCornerShape(if (compact) 8.dp else 12.dp))
+                .size(if (compact) 32.dp else 46.dp)
+                .clip(RoundedCornerShape(if (compact) 10.dp else 14.dp))
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        listOf(StudioTheme.colors.accentGlow, StudioTheme.colors.accentRed)
+                    ),
+                    shape = RoundedCornerShape(if (compact) 10.dp else 14.dp)
+                )
         )
         Column {
             Text(
@@ -95,9 +104,9 @@ fun StudioWordmark(
             )
             if (!compact) {
                 Text(
-                    text = "STUDIO MANAGER",
+                    text = "STUDIO OS • LIVE SYNC",
                     style = MaterialTheme.typography.labelSmall,
-                    color = StudioTheme.colors.accentRed
+                    color = StudioTheme.colors.accentGlow
                 )
             }
         }
@@ -107,12 +116,12 @@ fun StudioWordmark(
 @Composable
 fun HairlineCard(
     modifier: Modifier = Modifier,
-    backgroundColor: Color = MaterialTheme.colorScheme.background,
+    backgroundColor: Color = StudioTheme.colors.cardFill,
     borderColor: Color = StudioTheme.colors.hairline,
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(14.dp)
     val baseModifier = modifier
         .fillMaxWidth()
         .clip(shape)
@@ -133,21 +142,27 @@ fun YoutubeFilterPill(
     modifier: Modifier = Modifier
 ) {
     val containerColor = if (selected) {
-        MaterialTheme.colorScheme.onBackground
+        StudioTheme.colors.accentRed
     } else {
         StudioTheme.colors.chipFill
     }
     val contentColor = if (selected) {
-        MaterialTheme.colorScheme.background
+        Color.White
     } else {
         MaterialTheme.colorScheme.onBackground
     }
+    val borderStroke = if (selected) {
+        BorderStroke(1.dp, StudioTheme.colors.accentGlow)
+    } else {
+        BorderStroke(1.dp, StudioTheme.colors.hairline)
+    }
     Surface(
         onClick = onClick,
-        modifier = modifier.height(36.dp),
-        shape = RoundedCornerShape(8.dp),
+        modifier = modifier.height(38.dp),
+        shape = RoundedCornerShape(10.dp),
         color = containerColor,
-        contentColor = contentColor
+        contentColor = contentColor,
+        border = borderStroke
     ) {
         Box(
             modifier = Modifier.padding(horizontal = 14.dp),
@@ -325,6 +340,13 @@ object StudioDateUtils {
             timeZone = TimeZone.getTimeZone("UTC")
         }
         return fmt.format(Date(millis))
+    }
+
+    private val timestampFormat = SimpleDateFormat("dd MMM, hh:mm a", Locale.US)
+
+    fun formatTimestamp(timestamp: com.google.firebase.Timestamp?): String {
+        val date = timestamp?.toDate() ?: return "Just now"
+        return synchronized(timestampFormat) { timestampFormat.format(date) }
     }
 
     fun isoDate(year: Int, monthZeroBased: Int, day: Int): String =
@@ -585,6 +607,8 @@ fun NotificationsSheet(
     notifications: List<StudioNotification>,
     onMarkAllRead: () -> Unit,
     onMarkSingleRead: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onDeleteSingle: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -609,14 +633,39 @@ fun NotificationsSheet(
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close alerts")
+                }
+            }
+
+            if (notifications.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     if (notifications.any { it.unread() }) {
-                        TextButton(onClick = onMarkAllRead) {
-                            Text("Mark all read", color = StudioTheme.colors.accentRed)
+                        TextButton(
+                            onClick = onMarkAllRead,
+                            modifier = Modifier.testTag("mark_all_notifications_read")
+                        ) {
+                            Text("Mark all read", color = StudioTheme.colors.accentGlow)
                         }
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = "Close alerts")
+                    TextButton(
+                        onClick = onClearAll,
+                        modifier = Modifier.testTag("clear_all_notifications_button")
+                    ) {
+                        Icon(
+                            Icons.Filled.DeleteSweep,
+                            contentDescription = null,
+                            tint = StudioTheme.colors.danger,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Clear All", color = StudioTheme.colors.danger)
                     }
                 }
             }
@@ -627,7 +676,7 @@ fun NotificationsSheet(
                 EmptyStateView(
                     icon = Icons.Outlined.NotificationsNone,
                     title = "You're all caught up",
-                    subtitle = "Shift assignments, crew confirmations, and onboarding requests will sync here live."
+                    subtitle = "Shift assignments, direct messages, payments, and onboarding requests will sync here live."
                 )
             } else {
                 LazyColumn(
@@ -643,7 +692,7 @@ fun NotificationsSheet(
                                 StudioTheme.colors.cardFill
                             },
                             borderColor = if (notif.unread()) {
-                                StudioTheme.colors.accentRed.copy(alpha = 0.35f)
+                                StudioTheme.colors.accentGlow.copy(alpha = 0.55f)
                             } else {
                                 StudioTheme.colors.hairline
                             },
@@ -655,13 +704,13 @@ fun NotificationsSheet(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.Top
                             ) {
                                 Icon(
                                     imageVector = if (notif.unread()) Icons.Filled.Notifications else Icons.Filled.CheckCircle,
                                     contentDescription = null,
-                                    tint = if (notif.unread()) StudioTheme.colors.accentRed else StudioTheme.colors.success,
+                                    tint = if (notif.unread()) StudioTheme.colors.accentGlow else StudioTheme.colors.success,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Column(
@@ -677,6 +726,19 @@ fun NotificationsSheet(
                                         text = notif.message,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = StudioTheme.colors.secondaryText
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDeleteSingle(notif.id) },
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .testTag("clear_notification_${notif.id}")
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = "Clear notification",
+                                        tint = StudioTheme.colors.secondaryText,
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
