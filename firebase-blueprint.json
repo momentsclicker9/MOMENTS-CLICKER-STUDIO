@@ -1,0 +1,184 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted registry document granting Admin privileges to a Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID of the Admin." },
+        "email": { "type": "string", "description": "Verified email address of the Admin." },
+        "grantedBy": { "type": "string", "description": "UID of the Admin who granted this role." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "UsernameReservation": {
+      "title": "UsernameReservation",
+      "description": "Zero-PII lookup document mapping lowercase unique username to Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID owning this username." },
+        "username": { "type": "string", "description": "Lowercase unique username matching ^[a-z0-9_]{3,30}$." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["uid", "username", "createdAt"]
+    },
+    "StudioUser": {
+      "title": "StudioUser",
+      "description": "Studio Admin or Crew member profile with RBAC role and approval status.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID matching the document ID." },
+        "fullName": { "type": "string", "description": "Full display name of the member." },
+        "username": { "type": "string", "description": "Lowercase unique studio handle." },
+        "email": { "type": "string", "description": "Google account email." },
+        "phone": { "type": "string", "description": "Mobile / WhatsApp contact number." },
+        "role": { "type": "string", "enum": ["ADMIN", "STAFF"], "description": "Access control role." },
+        "specialty": { "type": "string", "description": "Primary studio role (e.g., Candid Photographer, Cinematographer, Drone Operator, Editor)." },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "DISABLED"], "description": "Admin approval gate status." },
+        "fcmToken": { "type": "string", "description": "Optional push notification token." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server last-updated timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["uid", "fullName", "username", "email", "phone", "role", "specialty", "status", "createdAt", "updatedAt"]
+    },
+    "Client": {
+      "title": "Client",
+      "description": "Studio client CRM record managed exclusively by Admin.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "description": "Client full name." },
+        "whatsappPhone": { "type": "string", "description": "Primary WhatsApp phone number." },
+        "altPhone": { "type": "string", "description": "Alternate phone number (optional, empty string if omitted)." },
+        "city": { "type": "string", "description": "City or address." },
+        "notes": { "type": "string", "description": "Client shoot preferences and notes." },
+        "createdBy": { "type": "string", "description": "Admin UID who created this client." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["fullName", "whatsappPhone", "altPhone", "city", "notes", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Master multi-day event booking belonging to a Client.",
+      "type": "object",
+      "properties": {
+        "clientId": { "type": "string", "description": "Document ID of the associated Client." },
+        "clientName": { "type": "string", "description": "Denormalized client name." },
+        "clientPhone": { "type": "string", "description": "Denormalized client WhatsApp phone." },
+        "title": { "type": "string", "description": "Master booking title (e.g., Sen Wedding)." },
+        "status": { "type": "string", "enum": ["INQUIRY", "CONFIRMED", "SHOOT_COMPLETED", "EDITING", "DELIVERED"], "description": "5-stage operational lifecycle." },
+        "notes": { "type": "string", "description": "Booking notes." },
+        "createdBy": { "type": "string", "description": "Admin UID who created this booking." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["clientId", "clientName", "clientPhone", "title", "status", "notes", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ShootEvent": {
+      "title": "ShootEvent",
+      "description": "Individual shoot date under a multi-day Booking.",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string", "description": "Parent Booking document ID." },
+        "clientId": { "type": "string", "description": "Parent Client document ID." },
+        "clientName": { "type": "string", "description": "Denormalized client name." },
+        "bookingTitle": { "type": "string", "description": "Denormalized parent booking title." },
+        "bookingStatus": { "type": "string", "enum": ["INQUIRY", "CONFIRMED", "SHOOT_COMPLETED", "EDITING", "DELIVERED"], "description": "Denormalized parent booking status." },
+        "eventName": { "type": "string", "description": "Shoot event name (e.g., Haldi & Mehendi)." },
+        "eventDate": { "type": "string", "description": "ISO date YYYY-MM-DD." },
+        "startTime": { "type": "string", "description": "Start time display string (e.g., 09:00 AM)." },
+        "endTime": { "type": "string", "description": "End time display string (e.g., 06:00 PM)." },
+        "venueName": { "type": "string", "description": "Shoot venue name and address." },
+        "mapsUrl": { "type": "string", "description": "Optional Google Maps pin URL or address query." },
+        "notes": { "type": "string", "description": "Event-specific shoot instructions." },
+        "createdBy": { "type": "string", "description": "Admin UID who created this event." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["bookingId", "clientId", "clientName", "bookingTitle", "bookingStatus", "eventName", "eventDate", "startTime", "endTime", "venueName", "mapsUrl", "notes", "createdBy", "createdAt", "updatedAt"]
+    },
+    "StaffAssignment": {
+      "title": "StaffAssignment",
+      "description": "Crew shift assignment for a shoot event, visible to Admin and the assigned Staff member only.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "description": "Associated ShootEvent document ID." },
+        "bookingId": { "type": "string", "description": "Associated Booking document ID." },
+        "staffUid": { "type": "string", "description": "Assigned crew member Firebase Auth UID." },
+        "staffName": { "type": "string", "description": "Assigned crew member full name." },
+        "staffUsername": { "type": "string", "description": "Assigned crew member username." },
+        "staffPhone": { "type": "string", "description": "Assigned crew member phone." },
+        "dutyRole": { "type": "string", "description": "Specific duty role for this shift (e.g., Lead Candid)." },
+        "reportingTime": { "type": "string", "description": "Reporting time (e.g., 08:30 AM)." },
+        "eventDate": { "type": "string", "description": "ISO date YYYY-MM-DD used for double-booking conflict checks." },
+        "startTime": { "type": "string", "description": "Event start time." },
+        "endTime": { "type": "string", "description": "Event end time." },
+        "eventName": { "type": "string", "description": "Denormalized event name." },
+        "clientName": { "type": "string", "description": "Denormalized client name." },
+        "venueName": { "type": "string", "description": "Denormalized venue name." },
+        "mapsUrl": { "type": "string", "description": "Denormalized Google Maps link." },
+        "notes": { "type": "string", "description": "Shift notes." },
+        "coCrewNames": { "type": "array", "description": "Bounded list (<=15) of co-crew names on the same event." },
+        "ackStatus": { "type": "string", "enum": ["PENDING", "CONFIRMED"], "description": "Staff shift confirmation status." },
+        "assignedBy": { "type": "string", "description": "Admin UID who created this assignment." },
+        "assignedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["eventId", "bookingId", "staffUid", "staffName", "staffUsername", "staffPhone", "dutyRole", "reportingTime", "eventDate", "startTime", "endTime", "eventName", "clientName", "venueName", "mapsUrl", "notes", "coCrewNames", "ackStatus", "assignedBy", "assignedAt", "updatedAt"]
+    },
+    "StudioNotification": {
+      "title": "StudioNotification",
+      "description": "Real-time cross-device alert record for shift updates, approvals, and confirmations.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "description": "Target staff UID or ADMIN_BROADCAST for studio admins." },
+        "recipientRole": { "type": "string", "enum": ["ADMIN", "STAFF"], "description": "Recipient role bucket." },
+        "actorUid": { "type": "string", "description": "UID of the user triggering the notification." },
+        "actorName": { "type": "string", "description": "Display name of the actor." },
+        "type": { "type": "string", "enum": ["SHIFT_ASSIGNED", "SHIFT_UPDATED", "SHIFT_CANCELLED", "NEW_STAFF_SIGNUP", "SHIFT_CONFIRMED", "ACCOUNT_APPROVED"], "description": "Notification category." },
+        "title": { "type": "string", "description": "Short alert headline." },
+        "message": { "type": "string", "description": "Notification body text." },
+        "relatedEventId": { "type": "string", "description": "Optional related event ID." },
+        "relatedBookingId": { "type": "string", "description": "Optional related booking ID." },
+        "readStatus": { "type": "string", "enum": ["UNREAD", "READ"], "description": "Read state." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["recipientUid", "recipientRole", "actorUid", "actorName", "type", "title", "message", "relatedEventId", "relatedBookingId", "readStatus", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted Admin role registry."
+    },
+    "/usernames/{username}": {
+      "schema": { "$ref": "#/entities/UsernameReservation" },
+      "description": "Unique lowercase studio username reservations."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/StudioUser" },
+      "description": "Studio member profiles and approval queue."
+    },
+    "/clients/{clientId}": {
+      "schema": { "$ref": "#/entities/Client" },
+      "description": "Client CRM records."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Master multi-day bookings."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/ShootEvent" },
+      "description": "Individual shoot dates."
+    },
+    "/assignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/StaffAssignment" },
+      "description": "Staff shift assignments."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/StudioNotification" },
+      "description": "Real-time cross-device alerts."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Moments Clicker",
+  "description": "Photography and cinematography studio operations app for managing clients, multi-day bookings, crew shifts, conflict checks, and real-time team sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

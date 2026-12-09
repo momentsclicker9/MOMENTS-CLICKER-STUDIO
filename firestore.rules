@@ -1,0 +1,371 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVE HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsername(u) {
+      return u is string && u.size() >= 3 && u.size() <= 30 && u.matches('^[a-z0-9_]+$');
+    }
+
+    function isValidIsoDate(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidBookingStatus(s) {
+      return s in ['INQUIRY', 'CONFIRMED', 'SHOOT_COMPLETED', 'EDITING', 'DELIVERED'];
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+             'email' in request.auth.token &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email == 'debjitd2@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isApprovedUser() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'APPROVED';
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+
+    function isValidAdminRecord(data, uid) {
+      return data.uid is string && data.uid == uid &&
+             data.email is string && data.email.size() <= 254 &&
+             data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidUsernameReservation(data, username) {
+      return data.uid is string && isValidId(data.uid) &&
+             data.username is string && data.username == username && isValidUsername(data.username) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidStudioUser(data, uid) {
+      return data.uid is string && data.uid == uid &&
+             data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+             isValidUsername(data.username) &&
+             data.email is string && data.email.size() <= 254 &&
+             data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 20 &&
+             data.role in ['ADMIN', 'STAFF'] &&
+             data.specialty is string && data.specialty.size() >= 2 && data.specialty.size() <= 60 &&
+             data.status in ['PENDING', 'APPROVED', 'DISABLED'] &&
+             (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() <= 500)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidClient(data) {
+      return data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+             data.whatsappPhone is string && data.whatsappPhone.size() >= 7 && data.whatsappPhone.size() <= 20 &&
+             data.altPhone is string && data.altPhone.size() <= 20 &&
+             data.city is string && data.city.size() <= 100 &&
+             data.notes is string && data.notes.size() <= 1000 &&
+             data.createdBy is string && isValidId(data.createdBy) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBooking(data) {
+      return data.clientId is string && isValidId(data.clientId) &&
+             data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 100 &&
+             data.clientPhone is string && data.clientPhone.size() >= 7 && data.clientPhone.size() <= 20 &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+             isValidBookingStatus(data.status) &&
+             data.notes is string && data.notes.size() <= 1000 &&
+             data.createdBy is string && isValidId(data.createdBy) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidShootEvent(data) {
+      return data.bookingId is string && isValidId(data.bookingId) &&
+             data.clientId is string && isValidId(data.clientId) &&
+             data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 100 &&
+             data.bookingTitle is string && data.bookingTitle.size() >= 2 && data.bookingTitle.size() <= 120 &&
+             isValidBookingStatus(data.bookingStatus) &&
+             data.eventName is string && data.eventName.size() >= 2 && data.eventName.size() <= 100 &&
+             isValidIsoDate(data.eventDate) &&
+             data.startTime is string && data.startTime.size() >= 1 && data.startTime.size() <= 20 &&
+             data.endTime is string && data.endTime.size() >= 1 && data.endTime.size() <= 20 &&
+             data.venueName is string && data.venueName.size() >= 2 && data.venueName.size() <= 200 &&
+             data.mapsUrl is string && data.mapsUrl.size() <= 500 &&
+             data.notes is string && data.notes.size() <= 1000 &&
+             data.createdBy is string && isValidId(data.createdBy) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAssignment(data) {
+      return data.eventId is string && isValidId(data.eventId) &&
+             data.bookingId is string && isValidId(data.bookingId) &&
+             data.staffUid is string && isValidId(data.staffUid) &&
+             data.staffName is string && data.staffName.size() >= 2 && data.staffName.size() <= 100 &&
+             isValidUsername(data.staffUsername) &&
+             data.staffPhone is string && data.staffPhone.size() >= 7 && data.staffPhone.size() <= 20 &&
+             data.dutyRole is string && data.dutyRole.size() >= 2 && data.dutyRole.size() <= 80 &&
+             data.reportingTime is string && data.reportingTime.size() >= 1 && data.reportingTime.size() <= 20 &&
+             isValidIsoDate(data.eventDate) &&
+             data.startTime is string && data.startTime.size() >= 1 && data.startTime.size() <= 20 &&
+             data.endTime is string && data.endTime.size() >= 1 && data.endTime.size() <= 20 &&
+             data.eventName is string && data.eventName.size() >= 2 && data.eventName.size() <= 100 &&
+             data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 100 &&
+             data.venueName is string && data.venueName.size() >= 2 && data.venueName.size() <= 200 &&
+             data.mapsUrl is string && data.mapsUrl.size() <= 500 &&
+             data.notes is string && data.notes.size() <= 1000 &&
+             data.coCrewNames is list && data.coCrewNames.size() <= 15 &&
+             (data.coCrewNames.size() == 0 || data.coCrewNames[0] is string) &&
+             data.ackStatus in ['PENDING', 'CONFIRMED'] &&
+             data.assignedBy is string && isValidId(data.assignedBy) &&
+             data.assignedAt is timestamp && data.assignedAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidNotification(data) {
+      return data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128 &&
+             data.recipientRole in ['ADMIN', 'STAFF'] &&
+             data.actorUid is string && isValidId(data.actorUid) &&
+             data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100 &&
+             data.type in ['SHIFT_ASSIGNED', 'SHIFT_UPDATED', 'SHIFT_CANCELLED', 'NEW_STAFF_SIGNUP', 'SHIFT_CONFIRMED', 'ACCOUNT_APPROVED'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+             data.relatedEventId is string && data.relatedEventId.size() <= 128 &&
+             data.relatedBookingId is string && data.relatedBookingId.size() <= 128 &&
+             data.readStatus in ['UNREAD', 'READ'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- COLLECTION RULES ---
+
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isAdmin() || request.auth.uid == uid);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+                       isValidId(uid) &&
+                       isValidAdminRecord(incoming(), uid) &&
+                       incoming().keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+                       isAdmin() &&
+                       incoming().grantedBy == request.auth.uid;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(uid) && isAdmin() && uid != request.auth.uid;
+    }
+
+    match /usernames/{username} {
+      allow get: if isSignedIn() && isValidUsername(username);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       isValidUsername(username) &&
+                       isValidUsernameReservation(incoming(), username) &&
+                       incoming().keys().hasAll(['uid', 'username', 'createdAt']) &&
+                       incoming().keys().hasOnly(['uid', 'username', 'createdAt']) &&
+                       (incoming().uid == request.auth.uid || isAdmin());
+      allow update: if false;
+      allow delete: if isSignedIn() &&
+                       isValidUsername(username) &&
+                       (existing().uid == request.auth.uid || isAdmin());
+    }
+
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+                       isValidId(uid) &&
+                       isValidStudioUser(incoming(), uid) &&
+                       incoming().keys().hasAll(['uid', 'fullName', 'username', 'email', 'phone', 'role', 'specialty', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'fullName', 'username', 'email', 'phone', 'role', 'specialty', 'status', 'fcmToken', 'createdAt', 'updatedAt']) &&
+                       (
+                         (request.auth.uid == uid && incoming().role == 'STAFF' && incoming().status == 'PENDING') ||
+                         (isAdmin() && (request.auth.uid == uid || incoming().role in ['ADMIN', 'STAFF']))
+                       );
+      allow update: if isSignedIn() &&
+                       isValidId(uid) &&
+                       isValidStudioUser(incoming(), uid) &&
+                       incoming().uid == existing().uid &&
+                       incoming().username == existing().username &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Admin account control (approve, reject/disable, change specialty/role)
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'specialty', 'role', 'status', 'fcmToken', 'updatedAt'])) ||
+                         // Self profile update (strictly cannot change role or status)
+                         (request.auth.uid == uid &&
+                          incoming().role == existing().role &&
+                          incoming().status == existing().status &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'specialty', 'fcmToken', 'updatedAt']))
+                       );
+      allow delete: if isSignedIn() && isValidId(uid) && isAdmin() && uid != request.auth.uid;
+    }
+
+    match /clients/{clientId} {
+      allow get: if isSignedIn() && isValidId(clientId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+                       isValidId(clientId) &&
+                       isValidClient(incoming()) &&
+                       incoming().keys().hasAll(['fullName', 'whatsappPhone', 'altPhone', 'city', 'notes', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['fullName', 'whatsappPhone', 'altPhone', 'city', 'notes', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().createdBy == request.auth.uid &&
+                       isAdmin();
+      allow update: if isSignedIn() &&
+                       isValidId(clientId) &&
+                       isValidClient(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'whatsappPhone', 'altPhone', 'city', 'notes', 'updatedAt']) &&
+                       isAdmin();
+      allow delete: if isSignedIn() && isValidId(clientId) && isAdmin();
+    }
+
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+                       isValidId(bookingId) &&
+                       isValidBooking(incoming()) &&
+                       incoming().keys().hasAll(['clientId', 'clientName', 'clientPhone', 'title', 'status', 'notes', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['clientId', 'clientName', 'clientPhone', 'title', 'status', 'notes', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().createdBy == request.auth.uid &&
+                       isAdmin() &&
+                       existsAfter(/databases/$(database)/documents/clients/$(incoming().clientId));
+      allow update: if isSignedIn() &&
+                       isValidId(bookingId) &&
+                       isValidBooking(incoming()) &&
+                       incoming().clientId == existing().clientId &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['clientName', 'clientPhone', 'title', 'status', 'notes', 'updatedAt']) &&
+                       isAdmin();
+      allow delete: if isSignedIn() && isValidId(bookingId) && isAdmin();
+    }
+
+    match /events/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+                       isValidId(eventId) &&
+                       isValidShootEvent(incoming()) &&
+                       incoming().keys().hasAll(['bookingId', 'clientId', 'clientName', 'bookingTitle', 'bookingStatus', 'eventName', 'eventDate', 'startTime', 'endTime', 'venueName', 'mapsUrl', 'notes', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['bookingId', 'clientId', 'clientName', 'bookingTitle', 'bookingStatus', 'eventName', 'eventDate', 'startTime', 'endTime', 'venueName', 'mapsUrl', 'notes', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().createdBy == request.auth.uid &&
+                       isAdmin() &&
+                       existsAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId));
+      allow update: if isSignedIn() &&
+                       isValidId(eventId) &&
+                       isValidShootEvent(incoming()) &&
+                       incoming().bookingId == existing().bookingId &&
+                       incoming().clientId == existing().clientId &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['clientName', 'bookingTitle', 'bookingStatus', 'eventName', 'eventDate', 'startTime', 'endTime', 'venueName', 'mapsUrl', 'notes', 'updatedAt']) &&
+                       isAdmin();
+      allow delete: if isSignedIn() && isValidId(eventId) && isAdmin();
+    }
+
+    match /assignments/{assignmentId} {
+      allow get: if isSignedIn() &&
+                    isValidId(assignmentId) &&
+                    (isAdmin() || (existing().staffUid == request.auth.uid && isApprovedUser()));
+      allow list: if isSignedIn() &&
+                     (isAdmin() || (resource.data.staffUid == request.auth.uid && isApprovedUser()));
+      allow create: if isSignedIn() &&
+                       isValidId(assignmentId) &&
+                       isValidAssignment(incoming()) &&
+                       incoming().keys().hasAll(['eventId', 'bookingId', 'staffUid', 'staffName', 'staffUsername', 'staffPhone', 'dutyRole', 'reportingTime', 'eventDate', 'startTime', 'endTime', 'eventName', 'clientName', 'venueName', 'mapsUrl', 'notes', 'coCrewNames', 'ackStatus', 'assignedBy', 'assignedAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['eventId', 'bookingId', 'staffUid', 'staffName', 'staffUsername', 'staffPhone', 'dutyRole', 'reportingTime', 'eventDate', 'startTime', 'endTime', 'eventName', 'clientName', 'venueName', 'mapsUrl', 'notes', 'coCrewNames', 'ackStatus', 'assignedBy', 'assignedAt', 'updatedAt']) &&
+                       incoming().assignedBy == request.auth.uid &&
+                       isAdmin() &&
+                       existsAfter(/databases/$(database)/documents/events/$(incoming().eventId)) &&
+                       exists(/databases/$(database)/documents/users/$(incoming().staffUid));
+      allow update: if isSignedIn() &&
+                       isValidId(assignmentId) &&
+                       isValidAssignment(incoming()) &&
+                       incoming().eventId == existing().eventId &&
+                       incoming().bookingId == existing().bookingId &&
+                       incoming().staffUid == existing().staffUid &&
+                       incoming().assignedBy == existing().assignedBy &&
+                       incoming().assignedAt == existing().assignedAt &&
+                       (
+                         // Admin full assignment update
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['staffName', 'staffUsername', 'staffPhone', 'dutyRole', 'reportingTime', 'eventDate', 'startTime', 'endTime', 'eventName', 'clientName', 'venueName', 'mapsUrl', 'notes', 'coCrewNames', 'ackStatus', 'updatedAt'])) ||
+                         // Approved Staff shift confirmation (one-way PENDING -> CONFIRMED)
+                         (existing().staffUid == request.auth.uid &&
+                          isApprovedUser() &&
+                          existing().ackStatus == 'PENDING' &&
+                          incoming().ackStatus == 'CONFIRMED' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['ackStatus', 'updatedAt']))
+                       );
+      allow delete: if isSignedIn() && isValidId(assignmentId) && isAdmin();
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() &&
+                    isValidId(notificationId) &&
+                    (isAdmin() || (existing().recipientUid == request.auth.uid && isApprovedUser()));
+      allow list: if isSignedIn() &&
+                     (isAdmin() || (resource.data.recipientUid == request.auth.uid && isApprovedUser()));
+      allow create: if isSignedIn() &&
+                       isValidId(notificationId) &&
+                       isValidNotification(incoming()) &&
+                       incoming().keys().hasAll(['recipientUid', 'recipientRole', 'actorUid', 'actorName', 'type', 'title', 'message', 'relatedEventId', 'relatedBookingId', 'readStatus', 'createdAt']) &&
+                       incoming().keys().hasOnly(['recipientUid', 'recipientRole', 'actorUid', 'actorName', 'type', 'title', 'message', 'relatedEventId', 'relatedBookingId', 'readStatus', 'createdAt']) &&
+                       incoming().actorUid == request.auth.uid &&
+                       incoming().readStatus == 'UNREAD' &&
+                       (
+                         isAdmin() ||
+                         (incoming().recipientRole == 'ADMIN' &&
+                          incoming().recipientUid == 'ADMIN_BROADCAST' &&
+                          incoming().type in ['NEW_STAFF_SIGNUP', 'SHIFT_CONFIRMED'])
+                       );
+      allow update: if isSignedIn() &&
+                       isValidId(notificationId) &&
+                       isValidNotification(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().actorUid == existing().actorUid &&
+                       incoming().recipientUid == existing().recipientUid &&
+                       incoming().recipientRole == existing().recipientRole &&
+                       incoming().type == existing().type &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['readStatus']) &&
+                       (
+                         isAdmin() ||
+                         (existing().recipientUid == request.auth.uid &&
+                          isApprovedUser() &&
+                          existing().readStatus == 'UNREAD' &&
+                          incoming().readStatus == 'READ')
+                       );
+      allow delete: if isSignedIn() &&
+                       isValidId(notificationId) &&
+                       (isAdmin() || (existing().recipientUid == request.auth.uid && isApprovedUser()));
+    }
+  }
+}
