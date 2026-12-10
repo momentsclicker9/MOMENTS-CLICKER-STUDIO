@@ -55,6 +55,8 @@ import com.example.ui.theme.StudioTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import com.google.firebase.remoteconfig.remoteConfig
+import android.util.Log
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -62,6 +64,24 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val themePrefs = ThemePreferences(applicationContext)
+        
+        val remoteConfig = Firebase.remoteConfig
+        remoteConfig.fetchAndActivate()
+            .addOnCompleteListener(this) { task ->
+                if (task.isSuccessful) {
+                    val latestVersion = remoteConfig.getString("latest_version")
+                    val currentVersion = packageManager.getPackageInfo(packageName, 0).versionName
+                    if (latestVersion.isNotEmpty() && latestVersion != currentVersion) {
+                        Log.i("MainActivity", "Update available! Current: $currentVersion, Latest: $latestVersion")
+                        // In a real app, you would show an update dialog here
+                    } else {
+                        Log.i("MainActivity", "App is up to date. Current: $currentVersion")
+                    }
+                } else {
+                    Log.w("MainActivity", "Remote config fetch failed.")
+                }
+            }
+
         setContent {
             val themeMode by themePrefs.themeMode.collectAsStateWithLifecycle(initialValue = AppThemeMode.DARK)
             val coroutineScope = rememberCoroutineScope()
