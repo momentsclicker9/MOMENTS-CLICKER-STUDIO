@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
 
@@ -13,14 +15,14 @@ object QrImageHelper {
     private const val MAX_DIMENSION = 480
     private const val MAX_BASE64_LENGTH = 200_000
 
-    fun encodePickedImageToBase64(context: Context, uri: Uri): Result<String> {
-        return try {
+    suspend fun encodePickedImageToBase64(context: Context, uri: Uri): Result<String> = withContext(Dispatchers.IO) {
+        try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, bounds)
             }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-                return Result.failure(IllegalArgumentException("Unable to read selected image."))
+                return@withContext Result.failure(IllegalArgumentException("Unable to read selected image."))
             }
 
             var sampleSize = 1
@@ -31,7 +33,7 @@ object QrImageHelper {
             val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
             val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, decodeOpts)
-            } ?: return Result.failure(IllegalArgumentException("Unable to decode selected image."))
+            } ?: return@withContext Result.failure(IllegalArgumentException("Unable to decode selected image."))
 
             val largest = max(decoded.width, decoded.height)
             val scaled = if (largest > MAX_DIMENSION) {

@@ -194,8 +194,9 @@ fun StudioSystemNotificationBridge(
     notificationsState: UiState<List<StudioNotification>>
 ) {
     val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext }
     var permissionGranted by remember {
-        mutableStateOf(StudioNotificationHelper.hasNotificationPermission(context))
+        mutableStateOf(StudioNotificationHelper.hasNotificationPermission(appContext))
     }
     var hasSyncedFirstSnapshot by remember(userUid) { mutableStateOf(false) }
 
@@ -206,20 +207,39 @@ fun StudioSystemNotificationBridge(
     }
 
     LaunchedEffect(userUid) {
-        StudioNotificationHelper.ensureChannels(context)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !permissionGranted) {
+        val shouldPrompt = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            StudioNotificationHelper.ensureChannels(appContext)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || permissionGranted) {
+                false
+            } else {
+                val prefs = appContext.getSharedPreferences("moments_clicker_system_notifs", Context.MODE_PRIVATE)
+                val alreadyPrompted = prefs.getBoolean("prompted_post_notifications", false)
+                if (!alreadyPrompted) {
+                    prefs.edit().putBoolean("prompted_post_notifications", true).apply()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        if (shouldPrompt) {
+            // Wait for MainActivity window SurfaceSyncGroup transaction to complete before launching system dialog
+            kotlinx.coroutines.delay(1200L)
             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
     LaunchedEffect(notificationsState, permissionGranted) {
         val list = (notificationsState as? UiState.Success)?.data ?: return@LaunchedEffect
-        StudioNotificationHelper.syncUnreadNotificationsToSystemBar(
-            context = context,
-            userUid = userUid,
-            notifications = list,
-            isInitialSnapshot = !hasSyncedFirstSnapshot
-        )
+        val isInitial = !hasSyncedFirstSnapshot
         hasSyncedFirstSnapshot = true
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            StudioNotificationHelper.syncUnreadNotificationsToSystemBar(
+                context = appContext,
+                userUid = userUid,
+                notifications = list,
+                isInitialSnapshot = isInitial
+            )
+        }
     }
 }

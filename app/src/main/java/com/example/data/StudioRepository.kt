@@ -37,16 +37,24 @@ class StudioRepository(
         private val USERNAME_REGEX = Regex("^[a-z0-9_]{3,30}$")
         private val ISO_DATE_REGEX = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 
+        @Volatile
+        private var cachedFirestore: FirebaseFirestore? = null
+
         fun createConfiguredFirestore(context: Context): FirebaseFirestore {
-            val databaseId = context.applicationContext.getString(R.string.firestore_database_id)
-            val instance = FirebaseFirestore.getInstance(databaseId)
-            runCatching {
-                val settings = FirebaseFirestoreSettings.Builder()
-                    .setLocalCacheSettings(PersistentCacheSettings.newBuilder().build())
-                    .build()
-                instance.firestoreSettings = settings
+            cachedFirestore?.let { return it }
+            return synchronized(this) {
+                cachedFirestore?.let { return it }
+                val databaseId = context.applicationContext.getString(R.string.firestore_database_id)
+                val instance = FirebaseFirestore.getInstance(databaseId)
+                runCatching {
+                    val settings = FirebaseFirestoreSettings.Builder()
+                        .setLocalCacheSettings(PersistentCacheSettings.newBuilder().build())
+                        .build()
+                    instance.firestoreSettings = settings
+                }
+                cachedFirestore = instance
+                instance
             }
-            return instance
         }
 
         fun normalizeUsername(raw: String): String =
