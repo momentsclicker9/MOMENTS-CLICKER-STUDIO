@@ -1882,6 +1882,178 @@ class StudioRepository(
         }
     }
 
+    // --- DELETE TEAM MEMBER & BULK WIPE ---
+
+    suspend fun deleteTeamMember(member: StudioUser): Result<Unit> {
+        var currentPath = "users/${member.uid}"
+        return try {
+            val adminUid = requireUserId()
+            if (member.uid == adminUid) {
+                return Result.failure(IllegalArgumentException("Use Reset App Data to remove your own Admin profile."))
+            }
+
+            suspend fun deleteWhere(collection: String, field: String, value: String) {
+                currentPath = collection
+                val snap = db.collection(collection).whereEqualTo(field, value).get().await()
+                snap.documents.chunked(400).forEach { chunk ->
+                    val batch = db.batch()
+                    chunk.forEach { batch.delete(it.reference) }
+                    batch.commit().await()
+                }
+            }
+
+            deleteWhere("assignments", "staffUid", member.uid)
+            deleteWhere("messages", "staffUid", member.uid)
+            deleteWhere("payments", "staffUid", member.uid)
+            deleteWhere("notifications", "recipientUid", member.uid)
+
+            if (member.username.isNotBlank()) {
+                currentPath = "usernames/${member.username}"
+                runCatching { db.collection("usernames").document(member.username).delete().await() }
+            }
+
+            currentPath = "admins/${member.uid}"
+            runCatching { db.collection("admins").document(member.uid).delete().await() }
+
+            currentPath = "users/${member.uid}"
+            db.collection("users").document(member.uid).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, currentPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun wipeAllClientsAndBookings(): Result<Int> {
+        var currentPath = "clients"
+        return try {
+            requireUserId()
+            suspend fun deleteCollection(name: String): Int {
+                currentPath = name
+                val docs = db.collection(name).get().await().documents
+                docs.chunked(400).forEach { chunk ->
+                    val batch = db.batch()
+                    chunk.forEach { batch.delete(it.reference) }
+                    batch.commit().await()
+                }
+                return docs.size
+            }
+            deleteCollection("assignments")
+            deleteCollection("events")
+            deleteCollection("bookings")
+            val deletedClients = deleteCollection("clients")
+            Result.success(deletedClients)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, currentPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun wipeAllTeamMembers(): Result<Int> {
+        var currentPath = "users"
+        return try {
+            val adminUid = requireUserId()
+            suspend fun deleteCollectionExceptSelf(name: String, keepUid: String? = null): Int {
+                currentPath = name
+                val docs = db.collection(name).get().await().documents
+                    .filter { keepUid == null || it.id != keepUid }
+                docs.chunked(400).forEach { chunk ->
+                    val batch = db.batch()
+                    chunk.forEach { batch.delete(it.reference) }
+                    batch.commit().await()
+                }
+                return docs.size
+            }
+
+            deleteCollectionExceptSelf("assignments")
+            deleteCollectionExceptSelf("messages")
+            deleteCollectionExceptSelf("payments")
+            deleteCollectionExceptSelf("notifications")
+            runCatching {
+                val usernames = db.collection("usernames").get().await().documents
+                    .filter { it.getString("uid") != adminUid }
+                usernames.chunked(400).forEach { chunk ->
+                    val batch = db.batch()
+                    chunk.forEach { batch.delete(it.reference) }
+                    batch.commit().await()
+                }
+            }
+            runCatching { deleteCollectionExceptSelf("admins", keepUid = adminUid) }
+            val deletedMembers = deleteCollectionExceptSelf("users", keepUid = adminUid)
+            Result.success(deletedMembers)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, currentPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- FULL STUDIO RESET (FRESH START) ---
+
+    suspend fun wipeAllStudioData(context: Context): Result<Unit> {
+        var currentPath = "studio_reset"
+        return try {
+            val adminUid = requireUserId()
+
+            suspend fun deleteCollection(name: String, deferUid: String? = null) {
+                currentPath = name
+                val snapshot = db.collection(name).get().await()
+                val docs = snapshot.documents
+                val primaryDocs = if (deferUid != null) docs.filter { it.id != deferUid } else docs
+                val deferredDoc = if (deferUid != null) docs.firstOrNull { it.id == deferUid } else null
+
+                primaryDocs.chunked(400).forEach { chunk ->
+                    val batch = db.batch()
+                    chunk.forEach { batch.delete(it.reference) }
+                    batch.commit().await()
+                }
+                if (deferredDoc != null) {
+                    deferredDoc.reference.delete().await()
+                }
+            }
+
+            // Delete operational collections first
+            deleteCollection("assignments")
+            deleteCollection("events")
+            deleteCollection("bookings")
+            deleteCollection("clients")
+            deleteCollection("messages")
+            deleteCollection("payments")
+            deleteCollection("notifications")
+            runCatching { deleteCollection("usernames") }
+
+            // Delete shared studio details profile
+            currentPath = "studioProfile/main"
+            runCatching { db.collection("studioProfile").document("main").delete().await() }
+
+            // Delete all staff & admin user profiles (self last)
+            deleteCollection("users", deferUid = adminUid)
+
+            // Delete all admin records (self very last)
+            runCatching { deleteCollection("admins", deferUid = adminUid) }
+
+            // Clear local notification tracking & phone notification bar
+            val appContext = context.applicationContext
+            StudioNotificationHelper.cancelAllSystemNotifications(appContext)
+            appContext.getSharedPreferences("moments_clicker_system_notifs", Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .apply()
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, currentPath)
+            Result.failure(e)
+        }
+    }
+
     // --- HELPERS ---
 
     private fun validateEventDraft(draft: EventDraft): String? {

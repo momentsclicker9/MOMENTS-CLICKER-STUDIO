@@ -31,11 +31,16 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,6 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -94,13 +100,19 @@ fun AdminTeamTab(
     onToggleDisableStaff: (StudioUser) -> Unit,
     onUpdateSpecialties: (StudioUser, List<String>) -> Unit,
     onPromoteToAdmin: (StudioUser) -> Unit,
+    onDeleteTeamMember: (StudioUser) -> Unit,
     onOpenMessageStaff: (StudioUser) -> Unit,
     onOpenPayStaff: (StudioUser) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
+    onWipeAllTeam: () -> Unit,
+    onResetAllData: () -> Unit,
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
     var inspectingMember by remember { mutableStateOf<StudioUser?>(null) }
+    var memberPendingDelete by remember { mutableStateOf<StudioUser?>(null) }
+    var showWipeTeamDialog by remember { mutableStateOf(false) }
+    var showResetConfirmDialog by remember { mutableStateOf(false) }
 
     val users = (usersState as? UiState.Success)?.data.orEmpty()
     val pendingUsers = remember(users) { users.filter { it.statusEnum() == UserStatus.PENDING } }
@@ -127,11 +139,38 @@ fun AdminTeamTab(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("Team & Payouts", style = MaterialTheme.typography.headlineLarge)
-            StatusPill(
-                text = "${approvedUsers.size} ACTIVE CREW",
-                containerColor = StudioTheme.colors.accentSoft,
-                contentColor = StudioTheme.colors.accentGlow
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (users.any { it.uid != currentAdmin.uid }) {
+                    OutlinedButton(
+                        onClick = { showWipeTeamDialog = true },
+                        enabled = !busy,
+                        border = BorderStroke(1.dp, StudioTheme.colors.danger.copy(alpha = 0.55f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = StudioTheme.colors.danger.copy(alpha = 0.1f),
+                            contentColor = StudioTheme.colors.danger
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.testTag("wipe_all_team_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.DeleteSweep,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Wipe Team", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                StatusPill(
+                    text = "${approvedUsers.size} ACTIVE",
+                    containerColor = StudioTheme.colors.accentSoft,
+                    contentColor = StudioTheme.colors.accentGlow
+                )
+            }
         }
         HorizontalDivider(color = StudioTheme.colors.hairline)
 
@@ -265,7 +304,8 @@ fun AdminTeamTab(
                             onMessageClick = { onOpenMessageStaff(member) },
                             onPayClick = { onOpenPayStaff(member) },
                             onCallClick = { ExternalIntents.dialPhone(context, member.phone) },
-                            onWhatsAppClick = { ExternalIntents.openWhatsApp(context, member.phone) }
+                            onWhatsAppClick = { ExternalIntents.openWhatsApp(context, member.phone) },
+                            onDeleteClick = { memberPendingDelete = member }
                         )
                     }
 
@@ -289,7 +329,8 @@ fun AdminTeamTab(
                                 onMessageClick = { onOpenMessageStaff(member) },
                                 onPayClick = { onOpenPayStaff(member) },
                                 onCallClick = { ExternalIntents.dialPhone(context, member.phone) },
-                                onWhatsAppClick = { ExternalIntents.openWhatsApp(context, member.phone) }
+                                onWhatsAppClick = { ExternalIntents.openWhatsApp(context, member.phone) },
+                                onDeleteClick = { memberPendingDelete = member }
                             )
                         }
                     }
@@ -352,6 +393,35 @@ fun AdminTeamTab(
                                     )
                                 }
 
+                                HorizontalDivider(color = StudioTheme.colors.hairline)
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.CloudDone,
+                                            contentDescription = null,
+                                            tint = StudioTheme.colors.success,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = "Firebase Cloud Sync",
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    }
+                                    StatusPill(
+                                        text = "CONNECTED",
+                                        containerColor = StudioTheme.colors.successSoft,
+                                        contentColor = StudioTheme.colors.success
+                                    )
+                                }
+
                                 OutlinedButton(
                                     onClick = onSignOut,
                                     border = BorderStroke(1.dp, StudioTheme.colors.hairline),
@@ -366,10 +436,106 @@ fun AdminTeamTab(
                                 }
                             }
                         }
+
+                        Spacer(Modifier.height(12.dp))
+
+                        HairlineCard(
+                            backgroundColor = StudioTheme.colors.danger.copy(alpha = 0.08f),
+                            borderColor = StudioTheme.colors.danger.copy(alpha = 0.45f)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.DeleteForever,
+                                        contentDescription = null,
+                                        tint = StudioTheme.colors.danger,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "Fresh Start • Reset App Data",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = StudioTheme.colors.danger
+                                    )
+                                }
+                                Text(
+                                    text = "Permanently delete all staff details, admin profile, clients, bookings, events, messages, payments, notifications, and studio details from Firebase so you can start completely fresh.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = StudioTheme.colors.secondaryText
+                                )
+                                Button(
+                                    onClick = { showResetConfirmDialog = true },
+                                    enabled = !busy,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = StudioTheme.colors.danger,
+                                        contentColor = Color.White
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("reset_all_app_data_button")
+                                ) {
+                                    Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Delete All App Data & Start Fresh", style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    if (showResetConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) showResetConfirmDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = "Delete All Studio Data?",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = StudioTheme.colors.danger
+                )
+            },
+            text = {
+                Text(
+                    text = "This will permanently erase all staff accounts, admin details, clients, bookings, shoots, messages, payments, notifications, and studio info from Firebase, then sign you out for a fresh start. This cannot be undone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StudioTheme.colors.secondaryText
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResetConfirmDialog = false
+                        onResetAllData()
+                    },
+                    enabled = !busy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StudioTheme.colors.danger,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("confirm_reset_all_data_button")
+                ) {
+                    Text("Delete Everything")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showResetConfirmDialog = false },
+                    enabled = !busy
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     val liveMember = inspectingMember?.let { m -> users.firstOrNull { it.uid == m.uid } }
@@ -390,7 +556,103 @@ fun AdminTeamTab(
             },
             onToggleDisable = { onToggleDisableStaff(liveMember) },
             onPromoteToAdmin = { onPromoteToAdmin(liveMember) },
+            onDeleteMember = {
+                inspectingMember = null
+                memberPendingDelete = liveMember
+            },
             onDismiss = { inspectingMember = null }
+        )
+    }
+
+    val targetDeleteMember = memberPendingDelete
+    if (targetDeleteMember != null) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) memberPendingDelete = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = "Delete ${targetDeleteMember.fullName}?",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = StudioTheme.colors.danger
+                )
+            },
+            text = {
+                Text(
+                    text = "This will permanently remove ${targetDeleteMember.fullName}'s profile, assigned shifts, direct messages, notifications, and payout records from Firebase. This cannot be undone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StudioTheme.colors.secondaryText
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        memberPendingDelete = null
+                        onDeleteTeamMember(targetDeleteMember)
+                    },
+                    enabled = !busy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StudioTheme.colors.danger,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("confirm_delete_team_member_button")
+                ) {
+                    Text("Delete Member")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { memberPendingDelete = null },
+                    enabled = !busy
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showWipeTeamDialog) {
+        val otherCount = users.count { it.uid != currentAdmin.uid }
+        AlertDialog(
+            onDismissRequest = { if (!busy) showWipeTeamDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = "Wipe All Team Members?",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = StudioTheme.colors.danger
+                )
+            },
+            text = {
+                Text(
+                    text = "This will permanently delete all $otherCount team member account${if (otherCount == 1) "" else "s"}, along with their shift assignments, direct messages, notifications, and payment logs (keeping your Admin account). This cannot be undone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StudioTheme.colors.secondaryText
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showWipeTeamDialog = false
+                        onWipeAllTeam()
+                    },
+                    enabled = !busy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StudioTheme.colors.danger,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("confirm_wipe_team_button")
+                ) {
+                    Text("Wipe All Team")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showWipeTeamDialog = false },
+                    enabled = !busy
+                ) {
+                    Text("Cancel")
+                }
+            }
         )
     }
 }
@@ -406,7 +668,8 @@ private fun TeamMemberCard(
     onMessageClick: () -> Unit,
     onPayClick: () -> Unit,
     onCallClick: () -> Unit,
-    onWhatsAppClick: () -> Unit
+    onWhatsAppClick: () -> Unit,
+    onDeleteClick: () -> Unit
 ) {
     val isDisabled = member.statusEnum() == UserStatus.DISABLED
     HairlineCard(
@@ -564,6 +827,19 @@ private fun TeamMemberCard(
                     IconButton(onClick = onWhatsAppClick, modifier = Modifier.size(40.dp)) {
                         Icon(Icons.Filled.Chat, contentDescription = "WhatsApp ${member.fullName}", tint = StudioTheme.colors.success, modifier = Modifier.size(18.dp))
                     }
+                    IconButton(
+                        onClick = onDeleteClick,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("delete_staff_card_${member.uid}")
+                    ) {
+                        Icon(
+                            Icons.Filled.DeleteOutline,
+                            contentDescription = "Delete ${member.fullName}",
+                            tint = StudioTheme.colors.danger,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -582,6 +858,7 @@ private fun TeamMemberDetailSheet(
     onPayClick: () -> Unit,
     onToggleDisable: () -> Unit,
     onPromoteToAdmin: () -> Unit,
+    onDeleteMember: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -782,6 +1059,24 @@ private fun TeamMemberDetailSheet(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(if (isDisabled) "Reactivate Crew Access" else "Disable Crew Account")
+                }
+
+                Button(
+                    onClick = onDeleteMember,
+                    enabled = !busy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StudioTheme.colors.danger,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("delete_team_member_button_${member.uid}")
+                ) {
+                    Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Delete Team Member", style = MaterialTheme.typography.labelLarge)
                 }
             }
         }

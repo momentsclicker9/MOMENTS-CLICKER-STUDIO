@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -157,6 +158,61 @@ class AdminViewModel(
                 }
                 .onFailure {
                     _feedbackMessage.value = it.message ?: "Unable to update studio details"
+                }
+        }
+    }
+
+    fun resetAllStudioData(
+        context: Context,
+        onResetComplete: () -> Unit
+    ) {
+        runAction {
+            repository.wipeAllStudioData(context)
+                .onSuccess {
+                    onResetComplete()
+                }
+                .onFailure {
+                    _feedbackMessage.value = it.message ?: "Unable to reset studio data"
+                }
+        }
+    }
+
+    fun deleteTeamMember(
+        member: StudioUser,
+        onSuccess: () -> Unit = {}
+    ) {
+        runAction {
+            repository.deleteTeamMember(member)
+                .onSuccess {
+                    _feedbackMessage.value = "${member.fullName} permanently deleted"
+                    onSuccess()
+                }
+                .onFailure {
+                    _feedbackMessage.value = it.message ?: "Unable to delete team member"
+                }
+        }
+    }
+
+    fun wipeAllClients() {
+        runAction {
+            repository.wipeAllClientsAndBookings()
+                .onSuccess { count ->
+                    _feedbackMessage.value = "Wiped all clients ($count) and linked bookings"
+                }
+                .onFailure {
+                    _feedbackMessage.value = it.message ?: "Unable to wipe clients"
+                }
+        }
+    }
+
+    fun wipeAllTeamMembers() {
+        runAction {
+            repository.wipeAllTeamMembers()
+                .onSuccess { count ->
+                    _feedbackMessage.value = "Wiped $count team member${if (count == 1) "" else "s"} and their records"
+                }
+                .onFailure {
+                    _feedbackMessage.value = it.message ?: "Unable to wipe team members"
                 }
         }
     }

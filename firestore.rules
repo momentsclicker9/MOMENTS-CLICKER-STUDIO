@@ -218,12 +218,12 @@ service cloud.firestore {
                        isAdmin() &&
                        incoming().grantedBy == request.auth.uid;
       allow update: if false;
-      allow delete: if isSignedIn() && isValidId(uid) && isAdmin() && uid != request.auth.uid;
+      allow delete: if isSignedIn() && isValidId(uid) && isAdmin() && (uid != request.auth.uid || isBootstrappedAdmin());
     }
 
     match /usernames/{username} {
       allow get: if isSignedIn() && isValidUsername(username);
-      allow list: if false;
+      allow list: if isAdmin();
       allow create: if isSignedIn() &&
                        isValidUsername(username) &&
                        isValidUsernameReservation(incoming(), username) &&
@@ -263,7 +263,7 @@ service cloud.firestore {
                           incoming().status == existing().status &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'specialty', 'specialties', 'upiId', 'upiQrBase64', 'fcmToken', 'updatedAt']))
                        );
-      allow delete: if isSignedIn() && isValidId(uid) && isAdmin() && uid != request.auth.uid;
+      allow delete: if isSignedIn() && isValidId(uid) && isAdmin();
     }
 
     match /clients/{clientId} {
@@ -482,7 +482,7 @@ service cloud.firestore {
                                incoming().keys().hasAll(['studioName', 'phoneNumbers', 'email', 'address', 'qrCodeBase64', 'updatedBy', 'updatedAt']) &&
                                incoming().keys().hasOnly(['studioName', 'phoneNumbers', 'email', 'address', 'qrCodeBase64', 'updatedBy', 'updatedAt']) &&
                                incoming().updatedBy == request.auth.uid;
-      allow delete: if false;
+      allow delete: if isSignedIn() && isAdmin() && profileId == 'main';
     }
   }
 }

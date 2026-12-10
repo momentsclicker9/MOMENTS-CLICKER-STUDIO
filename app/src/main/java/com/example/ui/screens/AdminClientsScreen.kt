@@ -29,12 +29,14 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,6 +52,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -87,6 +90,7 @@ fun AdminClientsTab(
     assignments: List<StaffAssignment>,
     onAddClientClick: () -> Unit,
     onImportSheetClick: () -> Unit,
+    onWipeAllClients: () -> Unit,
     onEditClientClick: (Client) -> Unit,
     onDeleteClient: (Client) -> Unit,
     onNewBookingForClient: (Client) -> Unit,
@@ -97,6 +101,7 @@ fun AdminClientsTab(
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedClient by remember { mutableStateOf<Client?>(null) }
+    var showWipeClientsDialog by remember { mutableStateOf(false) }
     val today = remember { StudioDateUtils.todayIso() }
 
     val clients = (clientsState as? UiState.Success)?.data.orEmpty()
@@ -130,24 +135,50 @@ fun AdminClientsTab(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Clients", style = MaterialTheme.typography.headlineLarge)
-                    OutlinedButton(
-                        onClick = onImportSheetClick,
-                        border = BorderStroke(1.dp, StudioTheme.colors.accentGlow.copy(alpha = 0.55f)),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = StudioTheme.colors.accentSoft,
-                            contentColor = StudioTheme.colors.accentGlow
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        modifier = Modifier.testTag("import_google_sheet_button")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.TableChart,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Import Sheet", style = MaterialTheme.typography.labelMedium)
+                        if (clients.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = { showWipeClientsDialog = true },
+                                border = BorderStroke(1.dp, StudioTheme.colors.danger.copy(alpha = 0.55f)),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = StudioTheme.colors.danger.copy(alpha = 0.1f),
+                                    contentColor = StudioTheme.colors.danger
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.testTag("wipe_all_clients_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.DeleteSweep,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text("Wipe All", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onImportSheetClick,
+                            border = BorderStroke(1.dp, StudioTheme.colors.accentGlow.copy(alpha = 0.55f)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = StudioTheme.colors.accentSoft,
+                                contentColor = StudioTheme.colors.accentGlow
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.testTag("import_google_sheet_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.TableChart,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Import Sheet", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
 
@@ -281,6 +312,47 @@ fun AdminClientsTab(
                 onDeleteClient(activeClient)
             },
             onDismiss = { selectedClient = null }
+        )
+    }
+
+    if (showWipeClientsDialog) {
+        AlertDialog(
+            onDismissRequest = { showWipeClientsDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = "Wipe All Clients?",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = StudioTheme.colors.danger
+                )
+            },
+            text = {
+                Text(
+                    text = "This will permanently delete all ${clients.size} client records along with their linked bookings, shoot dates, and crew assignments from Firebase. This cannot be undone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StudioTheme.colors.secondaryText
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showWipeClientsDialog = false
+                        onWipeAllClients()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StudioTheme.colors.danger,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("confirm_wipe_clients_button")
+                ) {
+                    Text("Wipe All Clients")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWipeClientsDialog = false }) {
+                    Text("Cancel")
+                }
+            }
         )
     }
 }

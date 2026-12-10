@@ -270,6 +270,7 @@ fun AdminHomeShell(
                                 showClientEditor = true
                             },
                             onImportSheetClick = { showSheetsImportSheet = true },
+                            onWipeAllClients = { viewModel.wipeAllClients() },
                             onEditClientClick = {
                                 editingClient = it
                                 showClientEditor = true
@@ -297,9 +298,16 @@ fun AdminHomeShell(
                             onToggleDisableStaff = { viewModel.toggleStaffDisabled(it) },
                             onUpdateSpecialties = { member, roles -> viewModel.updateStaffSpecialties(member, roles) },
                             onPromoteToAdmin = { viewModel.promoteToAdmin(it) },
+                            onDeleteTeamMember = { viewModel.deleteTeamMember(it) },
                             onOpenMessageStaff = { messagingStaffUid = it.uid },
                             onOpenPayStaff = { payingStaffUid = it.uid },
                             onThemeModeChange = onThemeModeChange,
+                            onWipeAllTeam = { viewModel.wipeAllTeamMembers() },
+                            onResetAllData = {
+                                viewModel.resetAllStudioData(appContext) {
+                                    onSignOut()
+                                }
+                            },
                             onSignOut = onSignOut
                         )
                     }
